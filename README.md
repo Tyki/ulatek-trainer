@@ -1,0 +1,80 @@
+# Ula'tek : Caustic Waves trainer
+
+Mini-jeu (SPA Vue 3) pour s'entraîner à esquiver les vagues d'Ula'tek (The Venomous Abyss, patch 12.1, Mythique),
+avec un mode mage pour apprendre à Blink à travers les vagues en gérant la recharge.
+
+Projet de fan non officiel. Tous les visuels sont dessinés en canvas, aucun asset Blizzard n'est utilisé.
+
+**En ligne : https://tyki.github.io/ulatek-trainer/**
+
+## Lancer le projet
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+npm run test:unit  # tests Vitest (moteur, géométrie, patterns)
+npm run build      # type-check + build de production dans dist/
+```
+
+## Mise en ligne
+
+Chaque push sur `main` lance le workflow `.github/workflows/deploy.yml` : tests, build, puis publication sur GitHub
+Pages. Le build marche dans n'importe quel dossier (chemins relatifs) et la navigation passe par `#` (`/#/aide`),
+donc aucun réglage serveur n'est nécessaire.
+
+## Jouer
+
+- **Déplacement** : ZQSD / WASD (touches physiques, donc AZERTY et QWERTY marchent) ou les flèches.
+- **Orientation** : la souris. Le Blink part vers le curseur, ou dans le sens du déplacement selon le réglage.
+- **Blink** : `F` par défaut, modifiable dans le panneau (touche ou bouton de souris).
+- **Entrée** pour démarrer ou rejouer, **Échap** ou **P** pour la pause.
+- **Niveau 2** (option du panneau) : pendant l'entraînement, taper dans l'ordre et à temps des séquences de 3 touches
+  tirées au hasard (`1` à `5`, ou `1` à `5` + `E R T G C V`), pour s'entraîner à garder sa rotation en esquivant.
+  Chaque touche déclenche un GCD de 1,5 s, avec la spell queue window du jeu (0,4 s). Une mauvaise touche fait
+  reprendre la séquence au début et coûte un GCD ; le score « Rotation » compte les séquences réussies.
+
+## Patterns disponibles
+
+| Pattern | Description |
+| --- | --- |
+| Phase 1 : demi-vagues + spawns | 5 s d'incantation puis 12 s de canalisé. Une demi-vague du côté de l'aile levée, puis l'autre moitié à mi-canalisé. Selon le côté de la queue, 6 points de spawn fixes (numérotés 1, 2, 3 comme sur le plan du raid) lancent chacun un éventail de 3 vagues, dans l'ordre. Le bout de la queue lâche aussi deux éventails, à 4 s d'écart. Ensuite, deux soaks apparaissent au bord, de chaque côté de la queue (Spectral Coils) : il faut finir dedans, pendant que les spawns 1, 2 et 3 relancent leurs éventails. |
+| Phase 3 : murs avec trous | Murs pleine largeur. Chaque trou se décale d'une distance qu'on peut toujours parcourir à pied. |
+| Phase 3 Mythique : vagues fléchées | Une flèche annonce le point de départ et la direction de chaque vague (Volatile Purge). |
+| Mur plein (mode mage) | Mur sans trou, qu'on ne peut traverser qu'au Blink. |
+
+Toutes les valeurs (temps de traversée des vagues, épaisseur, timings, taille de la salle, charges et recharge du
+Blink…) se règlent dans le panneau et sont sauvegardées dans le `localStorage`.
+
+> Les timings de la phase 1 (5 s + 12 s, changement d'aile), la forme des vagues (croissants) et leurs proportions
+> viennent d'une VOD de pull Mythique. Une vague met 6 s à traverser toute la plateforme, avec une épaisseur
+> d'environ 1/10 de la plateforme. La vitesse se règle donc en temps de traversée, pour garder cette
+> proportion quelle que soit la taille choisie. Les points de spawn et leur ordre viennent d'un plan de raid (tables
+> `SPAWNS_TAIL_LEFT` et `SPAWNS_TAIL_RIGHT` dans `src/game/patterns.ts`), confirmés par les schémas du guide ONS.
+> Les deux éventails du bout de la queue et les vagues pendant les soaks ont été repérés sur la VOD (queue à gauche) ;
+> le guide ONS range d'ailleurs ses schémas de spawns sous « First Soaks » / « Second Soaks ». La taille réelle de la salle en mètres, le
+> moment de chaque spawn et l'angle des éventails ne sont donnés nulle part : ce sont des estimations à ajuster dans
+> le panneau.
+>
+> Les distances sont en vrais mètres (1 yard = 0,9144 m) : course de base à 6,4 m/s (7 yards/s), Blink et Shimmer
+> à 18,3 m (20 yards). Seuls les réglages modifiés sont sauvegardés : une nouvelle valeur par défaut s'applique donc à
+> tout ce qui n'a pas été touché.
+
+## Structure
+
+```
+src/
+├── game/                  # moteur pur TypeScript, sans dépendance à Vue (testable)
+│   ├── engine.ts          # boucle à pas fixe, collisions, Blink (charges/recharge), casts, stats
+│   ├── patterns.ts        # génération des vagues par pattern
+│   ├── geometry.ts        # vecteurs, collision cercle/vague, traversée de Blink
+│   ├── renderer.ts        # rendu canvas : salle, Ula'tek, queue, vagues, joueur
+│   ├── settings.ts        # types et valeurs par défaut des réglages
+│   ├── keys.ts            # libellés et mapping clavier/souris
+│   ├── qte.ts             # niveau 2 : touches et tirage des séquences de rotation
+│   └── __tests__/         # tests Vitest
+├── stores/settings.ts     # store Pinia (persisté)
+├── components/            # GameCanvas, ConfigPanel, BlinkButton, QteBar, CooldownSwipe, CastBar, StatsPanel,
+│                          # RangeField
+├── views/                 # TrainerView (/) et GuideView (/aide)
+└── router/index.ts
+```
