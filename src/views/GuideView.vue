@@ -40,6 +40,10 @@
           zone qui touche correspond exactement à ce qui est dessiné.
         </li>
         <li>
+          <strong>Ton personnage</strong> fait 2 m de large, à l'échelle de la salle. Le disque sombre au centre est ta
+          hitbox (1 m) : une vague ne te touche que si elle l'atteint.
+        </li>
+        <li>
           <strong>La queue</strong> sort de l'eau au milieu du côté gauche ou droit (vu depuis le raid). Son côté décide de
           6 points de spawn autour de la plateforme, numérotés 1, 2 et 3 comme sur le plan du raid (2 points par numéro).
           Pendant le canalisé, les deux spawns n°1 partent ensemble, puis les n°2, puis les n°3. Chaque spawn lance un

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
-import { Game, PLAYER_RADIUS } from '@/game/engine'
-import { computeView, Renderer, screenToWorld, type View } from '@/game/renderer'
+import { Game } from '@/game/engine'
+import { computeView, playerIconRadius, Renderer, screenToWorld, type View } from '@/game/renderer'
 import { mouseCode, MOVE_KEYS } from '@/game/keys'
 import { PATTERNS } from '@/game/settings'
 import CastBar from './CastBar.vue'
@@ -67,8 +67,8 @@ function placeQte(): { x: number; y: number } {
   const p = game.player.pos
   const px = view.cx + p.x * view.scale
   const py = view.cy + p.y * view.scale
-  // Rayon du personnage dessiné (anneau compris), plus un petit écart.
-  const gap = Math.max(PLAYER_RADIUS * view.scale * 1.6, 7) + 10
+  // Rayon du personnage dessiné (2 m de large), plus de quoi laisser passer sa flèche d'orientation.
+  const gap = playerIconRadius(view) + 10
   const w = qteAnchor.value?.offsetWidth ?? 0
   const h = qteAnchor.value?.offsetHeight ?? 0
   const x = Math.min(Math.max(px, w / 2 + 4), view.width - w / 2 - 4)

@@ -37,6 +37,14 @@ export function computeView(width: number, height: number, arenaRadius: number):
   return { cx: width / 2, cy: height / 2 - (s * (top + bottom)) / 2, scale: s, width, height }
 }
 
+/** Le personnage fait 2 m de large à l'écran. Sa hitbox (PLAYER_RADIUS) est plus petite. */
+export const PLAYER_ICON_RADIUS = 1
+
+/** Rayon du personnage dessiné, en pixels : 1 m, avec un plancher pour les tout petits écrans. */
+export function playerIconRadius(view: View): number {
+  return Math.max(PLAYER_ICON_RADIUS * view.scale, 4)
+}
+
 export function screenToWorld(view: View, sx: number, sy: number): Vec {
   return vec((sx - view.cx) / view.scale, (sy - view.cy) / view.scale)
 }
@@ -993,7 +1001,7 @@ export class Renderer {
     ctx.stroke()
     ctx.setLineDash([3, 3])
     ctx.beginPath()
-    ctx.arc(to.x, to.y, Math.max(PLAYER_RADIUS * view.scale * 1.6, 7), 0, Math.PI * 2)
+    ctx.arc(to.x, to.y, playerIconRadius(view), 0, Math.PI * 2)
     ctx.stroke()
     ctx.restore()
   }
@@ -1028,17 +1036,12 @@ export class Renderer {
   private drawPlayer(game: Game, view: View): void {
     const ctx = this.ctx
     const p = this.w2s(view, game.player.pos)
-    const r = Math.max(PLAYER_RADIUS * view.scale * 1.6, 7)
+    const r = playerIconRadius(view)
     const color = game.settings.mage.enabled ? PALETTE.mage : PALETTE.player
     const f = game.player.facing
 
     ctx.save()
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
-    ctx.lineWidth = 1.5
-    ctx.beginPath()
-    ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2)
-    ctx.stroke()
-
+    // Pas d'anneau autour : le disque fait exactement 2 m de large.
     ctx.shadowColor = color
     ctx.shadowBlur = 12
     ctx.fillStyle = color
@@ -1062,10 +1065,10 @@ export class Renderer {
     ctx.closePath()
     ctx.fill()
 
-    // Hitbox réelle
-    ctx.fillStyle = '#08121a'
+    // Hitbox réelle (PLAYER_RADIUS), à sa vraie taille
+    ctx.fillStyle = 'rgba(8, 18, 26, 0.75)'
     ctx.beginPath()
-    ctx.arc(p.x, p.y, Math.max(1.5, PLAYER_RADIUS * view.scale * 0.5), 0, Math.PI * 2)
+    ctx.arc(p.x, p.y, Math.max(1.5, PLAYER_RADIUS * view.scale), 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
   }

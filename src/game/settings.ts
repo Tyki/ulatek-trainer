@@ -145,7 +145,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tailWaveInterval: 4,
   tailFanCount: 3,
   tailFanAngle: 60,
-  tailWaveLength: 16,
+  // Retours de joueurs : 16 m paraissait trop large, 12 m colle mieux au jeu.
+  tailWaveLength: 12,
   // VOD (queue à gauche) : le bout de la queue fouette et lâche un éventail 3,2 s puis 7,2 s
   // après le début du canalisé, en plus des 6 spawns numérotés.
   tailSlamCount: 2,
