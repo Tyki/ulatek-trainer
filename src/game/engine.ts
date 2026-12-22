@@ -187,7 +187,7 @@ export class Game {
   aim: Vec | null = null
   /**
    * Cap de la caméra 3D, en radians (0 = face à Ula'tek, positif = tournée vers la gauche).
-   * Les touches suivent la caméra, comme en jeu : « haut » avance dans l'axe de la caméra. Toujours 0 en 2D.
+   * Les touches suivent la caméra, comme en jeu : « haut » avance dans l'axe de la caméra.
    */
   moveYaw = 0
 

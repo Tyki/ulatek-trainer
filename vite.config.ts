@@ -17,6 +17,6 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  // La vue 3D embarque Three.js (~600 kB) dans un morceau à part, chargé seulement quand on l'active.
+  // Three.js (~600 kB) est dans un morceau à part, chargé une fois la page affichée.
   build: { chunkSizeWarningLimit: 700 },
 })

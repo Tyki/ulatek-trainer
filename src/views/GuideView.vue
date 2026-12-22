@@ -1,3 +1,7 @@
+<script setup lang="ts">
+import { OFFERED_PATTERNS } from '@/game/settings'
+</script>
+
 <template>
   <article class="guide">
     <h1>Comment utiliser le trainer</h1>
@@ -15,7 +19,7 @@
         </li>
         <li>Souris : orientation du personnage. Par défaut le Blink part vers le curseur, comme l'orientation en jeu.</li>
         <li>
-          Vue 3D : clic droit maintenu pour tourner la caméra, comme en jeu. Le personnage se tourne avec elle et les
+          Caméra : clic droit maintenu pour la tourner, comme en jeu. Le personnage se tourne avec elle et les
           touches de déplacement suivent la caméra.
         </li>
         <li>
@@ -73,15 +77,15 @@
           les esquiver sans sortir de son soak au mauvais moment. Gauche et droite sont vus face à la queue, comme dans les WeakAuras («&nbsp;Left Soak&nbsp;»).
           Choisis ton soak dans le panneau, ou laisse «&nbsp;au choix&nbsp;».
         </li>
-        <li>
+        <li v-if="OFFERED_PATTERNS.includes('p3gaps')">
           <strong>Phase 3, murs avec trous</strong> : les vagues couvrent toute la largeur et il faut passer par les trous.
           D'un mur à l'autre, le trou ne se déplace jamais plus loin que ce qu'on peut parcourir à pied.
         </li>
-        <li>
+        <li v-if="OFFERED_PATTERNS.includes('mythicArrows')">
           <strong>Phase 3 Mythique, vagues fléchées</strong> : quand Volatile Purge expire sur un soaker, une vague part dans
           la direction de sa flèche. Ici, la position et la direction des flèches sont tirées au hasard.
         </li>
-        <li>
+        <li v-if="OFFERED_PATTERNS.includes('blinkWall')">
           <strong>Mur plein</strong> (mode mage) : un mur sans trou, à traverser uniquement au Blink. Il faut être face au
           mur, assez loin du bord de la plateforme, et blinker au bon moment.
         </li>

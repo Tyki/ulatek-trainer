@@ -19,10 +19,10 @@ import { TAIL_TIP_Y_RATIO, tailSpawnPoints, tailTipPoint } from './patterns'
 import type { Side, Vec, WaveSpec } from './types'
 
 /*
- * Rendu 3D (prototype). Lit le même `Game` que le rendu 2D, sans rien changer au jeu :
- * le jeu reste plan, seul l'affichage passe en 3D. Repère : un point (x, y) du jeu est en (x, 0, y).
+ * Rendu du jeu en 3D (Three.js). Lit le `Game` sans rien y changer : le jeu reste plan,
+ * seul l'affichage est en 3D. Repère : un point (x, y) du jeu est en (x, 0, y).
  * Ce qui doit rester lisible (textes, numéros des spawns, comptes à rebours) est dessiné
- * par-dessus, dans le canvas 2D, aux positions projetées.
+ * par-dessus, sur un calque canvas, aux positions projetées.
  */
 
 const WATER_Y = -1.4
@@ -163,7 +163,7 @@ class FlatBatch {
     }
   }
 
-  /** Anneau (ou arc, de a0 à a1, mêmes angles que le canvas 2D : 0 = est, sens horaire vu de dessus) */
+  /** Anneau (ou arc, de a0 à a1, angles du jeu : 0 = est, sens horaire vu de dessus) */
   ring(center: Vec, r0: number, r1: number, c: RGBA, a0 = 0, a1 = Math.PI * 2, outer: RGBA = c): void {
     const span = a1 - a0
     if (Math.abs(span) < 1e-4) return
@@ -236,7 +236,7 @@ const WAVE_CAP: [number, number, number][] = THREE.ShapeUtils.triangulateShape(
   [],
 ).flatMap(([a, b, c]) => (a !== undefined && b !== undefined && c !== undefined ? [[a, b, c] as [number, number, number]] : []))
 
-/** Croissants d'une vague, découpés comme au rendu 2D (petit jour visuel entre deux croissants). */
+/** Croissants d'une vague, avec un petit jour visuel entre deux croissants (la hitbox, elle, reste continue). */
 function visiblePieces(shape: WaveShape): { piece: WavePiece; u0: number; u1: number; mid: number; hl: number }[] {
   const inset = 0.25
   return wavePieces(shape).map((piece) => ({
@@ -328,7 +328,7 @@ function octagonPath(apothem: number): THREE.Path {
   return new THREE.Path(octagonVertices(apothem).map((p) => new THREE.Vector2(p.x, -p.y)))
 }
 
-/** Dalles de la plateforme, peintes une fois dans une texture (mêmes motifs que la vue 2D). */
+/** Dalles de la plateforme, peintes une fois dans une texture. */
 function paintFloor(R: number, size = 2048): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = size
@@ -527,7 +527,7 @@ class Boss {
     }
     this.add(head)
 
-    // Ailes : la membrane du plan 2D, couchée à plat puis levée autour de l'axe du corps
+    // Ailes : la membrane dessinée à plat, puis levée autour de l'axe du corps
     const outline: Vec[] = [
       vec(0, 0),
       vec(6, -1.6),
@@ -648,7 +648,7 @@ class Tail {
 
   update(T: Side, R: number, now: number, charging: boolean): void {
     const tipY = R * TAIL_TIP_Y_RATIO
-    // Même tracé que la vue 2D, avec une arche : la queue sort du venin, passe au-dessus et retombe au bord.
+    // Tracé en arche : la queue sort du venin, passe au-dessus et retombe au bord.
     const p0 = new THREE.Vector3(T * (R * 0.95 + 3), WATER_Y - 1.5, -R * 0.6)
     const p1 = new THREE.Vector3(T * (R + 10), 8, (-R * 0.6 + tipY) / 2)
     const p2 = new THREE.Vector3(T * (R + 2.4), 1.4, tipY)
@@ -763,7 +763,7 @@ export class Renderer3D {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly sun = new THREE.DirectionalLight(0xfff2dc, 2.4)
-  /** Les vagues et les repères au sol s'arrêtent au bord de la plateforme, comme en 2D. */
+  /** Les vagues et les repères au sol s'arrêtent au bord de la plateforme. */
   private readonly clip = Array.from({ length: 8 }, () => new THREE.Plane())
   private arena = new THREE.Group()
   private arenaKey = ''
@@ -898,7 +898,7 @@ export class Renderer3D {
     this.arena = new THREE.Group()
     this.scene.add(this.arena)
 
-    // Plans de découpe : on garde ce qui est à l'intérieur de l'octogone (avec la marge de la vue 2D).
+    // Plans de découpe : on garde ce qui est à l'intérieur de l'octogone (avec une petite marge).
     for (let k = 0; k < 8; k++) {
       const a = (k * Math.PI) / 4
       this.clip[k]?.set(new THREE.Vector3(-Math.cos(a), 0, -Math.sin(a)), R + 0.6)
@@ -1223,7 +1223,7 @@ export class Renderer3D {
     }
   }
 
-  /** Cercle de 2 m au sol (la taille du personnage en 2D), hitbox réelle et flèche d'orientation. */
+  /** Cercle de 2 m au sol (la largeur du personnage), hitbox réelle et flèche d'orientation. */
   private paintPlayer(game: Game): void {
     const f = this.free.at(DECAL_Y + 0.02)
     const p = game.player.pos
@@ -1313,7 +1313,7 @@ export class Renderer3D {
     }
   }
 
-  /** Même pastille que la vue 2D : volute de venin et numéro d'ordre. */
+  /** Pastille d'un spawn : volute de venin et numéro d'ordre. */
   private drawMarkerBadge(ctx: CanvasRenderingContext2D, x: number, y: number, label: string, eta: number, now: number): void {
     const warning = eta <= 1.5 && eta > 0
     const done = eta <= 0

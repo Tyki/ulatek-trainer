@@ -3,7 +3,8 @@
 Mini-jeu (SPA Vue 3) pour s'entraîner à esquiver les vagues d'Ula'tek (The Venomous Abyss, patch 12.1, Mythique),
 avec un mode mage pour apprendre à Blink à travers les vagues en gérant la recharge.
 
-Projet de fan non officiel. Tous les visuels sont dessinés en canvas, aucun asset Blizzard n'est utilisé.
+Projet de fan non officiel. Tous les visuels sont générés par le code (Three.js pour la scène 3D, canvas pour les
+textes), aucun asset Blizzard n'est utilisé.
 
 **En ligne : https://tyki.github.io/ulatek-trainer/**
 
@@ -35,21 +36,24 @@ donc aucun réglage serveur n'est nécessaire.
   Chaque touche déclenche un GCD de 1,5 s, avec la spell queue window du jeu (0,4 s). Une mauvaise touche fait
   reprendre la séquence au début et coûte un GCD ; le score « Rotation » compte les séquences réussies.
 
-## Vue 3D (prototype)
+## Caméra
 
-Une case du panneau passe l'affichage en 3D (Three.js). Le jeu ne change pas : mêmes vagues, mêmes collisions,
-mêmes réglages. Seul le rendu est différent.
+Le jeu s'affiche en 3D (Three.js). Le moteur, lui, reste plan : les vagues et les collisions se calculent au sol.
 
-- **Inclinaison de la caméra** : de 89° (presque vue de dessus, comme la 2D) à 15° (les vagues se lisent en
-  perspective, comme en jeu).
+- **Inclinaison de la caméra** : de 89° (presque vue de dessus) à 15° (les vagues se lisent en perspective, comme
+  en jeu).
 - **Clic droit maintenu**, comme en jeu : la souris tourne la caméra (cap et inclinaison), et le personnage se
   tourne avec elle. Les touches de déplacement suivent la caméra : « avancer » part dans l'axe de la caméra.
   Le personnage garde cette orientation jusqu'au prochain mouvement de souris. Si le Blink est relié au clic droit,
   le clic droit reste le Blink.
 - **La caméra suit toujours le personnage**, comme en jeu, jusqu'à 35 m de distance.
-- Three.js n'est téléchargé qu'à l'activation de la vue 3D.
+- Three.js est téléchargé à part, une fois la page affichée : le bouton « Démarrer » attend la fin du chargement.
+  Sans WebGL, un message demande d'activer l'accélération matérielle du navigateur.
 
-## Patterns disponibles
+## Patterns
+
+Pour l'instant, le panneau ne propose que la phase 1 : le sélecteur de pattern est masqué. Les autres patterns
+restent dans le code ; pour les remettre, il suffit de les ajouter à `OFFERED_PATTERNS` (`src/game/settings.ts`).
 
 | Pattern | Description |
 | --- | --- |
@@ -59,7 +63,9 @@ mêmes réglages. Seul le rendu est différent.
 | Mur plein (mode mage) | Mur sans trou, qu'on ne peut traverser qu'au Blink. |
 
 Toutes les valeurs (temps de traversée des vagues, épaisseur, timings, taille de la salle, charges et recharge du
-Blink…) se règlent dans le panneau et sont sauvegardées dans le `localStorage`.
+Blink…) se règlent dans le panneau et sont sauvegardées dans le `localStorage`. Dans les cartes « Vagues » et
+« Queue d'Ula'tek », seule la largeur des vagues reste visible : le reste est replié sous « Paramètres avancés », avec un
+badge « modifiés » quand un réglage caché n'est plus à sa valeur par défaut.
 
 > Les timings de la phase 1 (5 s + 12 s, changement d'aile), la forme des vagues (croissants, demi-vagues du boss en
 > escalier, le bord en tête) et leurs proportions viennent d'une VOD de pull Mythique. Une vague met 6 s à traverser toute la plateforme, avec une épaisseur
@@ -83,16 +89,15 @@ src/
 │   ├── engine.ts          # boucle à pas fixe, collisions, Blink (charges/recharge), casts, stats
 │   ├── patterns.ts        # génération des vagues par pattern
 │   ├── geometry.ts        # vecteurs, collision cercle/vague, traversée de Blink
-│   ├── renderer.ts        # rendu canvas : salle, Ula'tek, queue, vagues, joueur
-│   ├── renderer3d.ts      # rendu 3D (Three.js), chargé à la demande ; textes dessinés par-dessus en 2D
-│   ├── camera3d.ts        # caméra 3D : cadrage de la salle, mode suivi, passage écran ↔ sol
+│   ├── renderer3d.ts      # rendu 3D (Three.js) : salle, Ula'tek, queue, vagues, joueur ; textes sur un calque canvas
+│   ├── camera3d.ts        # caméra qui suit le personnage, passage écran ↔ sol
 │   ├── settings.ts        # types et valeurs par défaut des réglages
 │   ├── keys.ts            # libellés et mapping clavier/souris
 │   ├── qte.ts             # niveau 2 : touches et tirage des séquences de rotation
 │   └── __tests__/         # tests Vitest
 ├── stores/settings.ts     # store Pinia (persisté)
-├── components/            # GameCanvas, ConfigPanel, BlinkButton, QteBar, CooldownSwipe, CastBar, StatsPanel,
-│                          # RangeField
+├── components/            # GameCanvas, ConfigPanel, AdvancedSection, BlinkButton, QteBar, CooldownSwipe, CastBar,
+│                          # StatsPanel, RangeField
 ├── views/                 # TrainerView (/) et GuideView (/aide)
 └── router/index.ts
 ```

@@ -2,18 +2,69 @@
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settings'
-import { CAMERA_PITCH_RANGE, MAX_CAMERA_DISTANCE, PATTERNS, waveSpeed, type MageSpell } from '@/game/settings'
+import {
+  CAMERA_PITCH_RANGE,
+  DEFAULT_SETTINGS,
+  MAX_CAMERA_DISTANCE,
+  OFFERED_PATTERNS,
+  PATTERNS,
+  waveSpeed,
+  type MageSpell,
+  type Settings,
+} from '@/game/settings'
 import { qteTimeLimit } from '@/game/qte'
 import { keyLabel, mouseCode, mouseLabel } from '@/game/keys'
 import RangeField from './RangeField.vue'
+import AdvancedSection from './AdvancedSection.vue'
 
 const store = useSettingsStore()
 const { settings, capturingKey, cameraYaw } = storeToRefs(store)
 
 const pattern = computed(() => PATTERNS.find((p) => p.id === settings.value.pattern))
+const offeredPatterns = PATTERNS.filter((p) => OFFERED_PATTERNS.includes(p.id))
 const speedHint = computed(
   () => `6 s en jeu, d'un bord à l'autre. Soit ${waveSpeed(settings.value).toFixed(1).replace('.', ',')} m/s avec cette plateforme.`,
 )
+
+/** Réglages des vagues rangés dans « Paramètres avancés » : ceux qui comptent pour le pattern choisi. */
+function advancedWaveKeys(s: Settings): (keyof Settings)[] {
+  const common: (keyof Settings)[] = ['waveCrossTime', 'waveThickness', 'castTime', 'timeBetweenCasts']
+  switch (s.pattern) {
+    case 'p1':
+      return [...common, 'channelTime', 'bossWaveCount', ...(s.bossWaveCount > 1 ? (['bossWaveInterval'] as const) : [])]
+    case 'p3gaps':
+      return [...common, 'wallCount', 'wallInterval', 'gapCount', 'gapWidth']
+    case 'mythicArrows':
+      return [...common, 'arrowCount', 'arrowInterval', 'arrowWarnTime', 'arrowWaveLength']
+    case 'blinkWall':
+      return [...common, 'blinkWallCount', 'wallInterval']
+  }
+}
+
+/** Réglages de la queue rangés dans « Paramètres avancés » (tout sauf la largeur d'une vague), s'ils sont affichés. */
+function advancedTailKeys(s: Settings): (keyof Settings)[] {
+  if (!s.tailEnabled) return ['tailEnabled']
+  if (s.pattern !== 'p1') return ['tailEnabled', 'tailSide']
+  const keys: (keyof Settings)[] = [
+    'tailEnabled',
+    'tailSide',
+    'tailSpawnDelay',
+    'tailWaveInterval',
+    'tailFanCount',
+    'tailSlamCount',
+    'showSpawnMarkers',
+    'soakEnabled',
+  ]
+  if (s.tailSlamCount > 0) keys.push('tailSlamDelay', 'tailSlamInterval')
+  if (s.soakEnabled) keys.push('soakTarget', 'soakDelay', 'soakDuration', 'soakRadius', 'soakWavesEnabled')
+  if (s.soakEnabled && s.soakWavesEnabled) keys.push('soakWavesDelay', 'soakWavesInterval')
+  return keys
+}
+
+/** Signale, section repliée, qu'un réglage caché n'est plus à sa valeur par défaut. */
+function changedFromDefaults(keys: (keyof Settings)[]): boolean {
+  return keys.some((key) => settings.value[key] !== DEFAULT_SETTINGS[key])
+}
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',')
 const qteHint = computed(() => {
@@ -82,11 +133,12 @@ function startCapture() {
   <div class="config">
     <section class="card">
       <h3>Entraînement</h3>
-      <label class="field">
+      <!-- Sélecteur masqué tant qu'un seul pattern est proposé (cf. OFFERED_PATTERNS). -->
+      <label v-if="offeredPatterns.length > 1" class="field">
         <span class="field__label">Pattern de vagues</span>
         <select v-model="settings.pattern">
           <option
-            v-for="p in PATTERNS"
+            v-for="p in offeredPatterns"
             :key="p.id"
             :value="p.id"
             :disabled="p.requiresMage && !settings.mage.enabled"
@@ -98,36 +150,31 @@ function startCapture() {
       <p v-if="pattern" class="note">{{ pattern.description }}</p>
     </section>
 
-    <section class="card card--3d" :class="{ 'card--active': settings.view3d }">
-      <label class="toggle toggle--big toggle--3d">
-        <input v-model="settings.view3d" type="checkbox" />
-        <span>Vue 3D (prototype)</span>
-      </label>
-      <template v-if="settings.view3d">
-        <p class="note">
-          Clic droit maintenu sur le jeu : la souris tourne la caméra, et le personnage avec. Les touches de
-          déplacement suivent la caméra, comme en jeu.
-        </p>
-        <button v-if="Math.abs(cameraYaw) > 0.01" type="button" class="btn btn--ghost" @click="cameraYaw = 0">
-          Remettre la caméra face au boss
-        </button>
-        <RangeField
-          v-model="settings.cameraPitch"
-          label="Inclinaison de la caméra"
-          :min="CAMERA_PITCH_RANGE.min"
-          :max="CAMERA_PITCH_RANGE.max"
-          unit="°"
-          hint="89° : presque vue de dessus, comme la 2D. Plus bas, les vagues se lisent en perspective, comme en jeu."
-        />
-        <RangeField
-          v-model="settings.cameraDistance"
-          label="Distance de la caméra"
-          :min="12"
-          :max="MAX_CAMERA_DISTANCE"
-          unit="m"
-          :hint="`${MAX_CAMERA_DISTANCE} m au maximum.`"
-        />
-      </template>
+    <section class="card">
+      <h3>Caméra</h3>
+      <p class="note">
+        Clic droit maintenu sur le jeu : la souris tourne la caméra, et le personnage avec. Les touches de
+        déplacement suivent la caméra, comme en jeu.
+      </p>
+      <button v-if="Math.abs(cameraYaw) > 0.01" type="button" class="btn btn--ghost" @click="cameraYaw = 0">
+        Remettre la caméra face au boss
+      </button>
+      <RangeField
+        v-model="settings.cameraPitch"
+        label="Inclinaison de la caméra"
+        :min="CAMERA_PITCH_RANGE.min"
+        :max="CAMERA_PITCH_RANGE.max"
+        unit="°"
+        hint="89° : presque vue de dessus. Plus bas, les vagues se lisent en perspective, comme en jeu."
+      />
+      <RangeField
+        v-model="settings.cameraDistance"
+        label="Distance de la caméra"
+        :min="12"
+        :max="MAX_CAMERA_DISTANCE"
+        unit="m"
+        :hint="`${MAX_CAMERA_DISTANCE} m au maximum.`"
+      />
     </section>
 
     <section class="card card--mage" :class="{ 'card--active': settings.mage.enabled }">
@@ -233,212 +280,226 @@ function startCapture() {
     <section class="card">
       <h3>Vagues</h3>
       <RangeField
-        v-model="settings.waveCrossTime"
-        label="Traversée de la plateforme"
-        :min="3"
-        :max="20"
-        :step="0.5"
-        unit="s"
-        :hint="speedHint"
+        v-if="settings.pattern === 'p1'"
+        v-model="settings.bossWaveCoverage"
+        label="Largeur d'une demi-vague"
+        :min="0.3"
+        :max="1"
+        :step="0.05"
+        percent
+        hint="Part du diamètre. 50 % = du bord jusqu'au centre ; 60 % par défaut, un peu au-delà."
       />
-      <RangeField
-        v-model="settings.waveThickness"
-        label="Épaisseur"
-        :min="1"
-        :max="8"
-        :step="0.5"
-        unit="m"
-        hint="Environ 1/10 de la plateforme en VOD."
-      />
-      <RangeField v-model="settings.castTime" label="Incantation (télégraphe)" :min="0.5" :max="8" :step="0.1" unit="s" />
-      <RangeField v-model="settings.timeBetweenCasts" label="Pause entre deux casts" :min="0" :max="15" :step="0.5" unit="s" />
 
-      <template v-if="settings.pattern === 'p1'">
+      <AdvancedSection :changed="changedFromDefaults(advancedWaveKeys(settings))">
         <RangeField
-          v-model="settings.channelTime"
-          label="Canalisé"
-          :min="2"
+          v-model="settings.waveCrossTime"
+          label="Traversée de la plateforme"
+          :min="3"
           :max="20"
           :step="0.5"
           unit="s"
-          hint="12 s observés en Mythique (après 5 s d'incantation)."
+          :hint="speedHint"
         />
         <RangeField
-          v-model="settings.bossWaveCount"
-          label="Demi-vagues par côté"
+          v-model="settings.waveThickness"
+          label="Épaisseur"
           :min="1"
-          :max="4"
-          hint="1 en Mythique : un côté, puis l'autre à mi-canalisé."
+          :max="8"
+          :step="0.5"
+          unit="m"
+          hint="Environ 1/10 de la plateforme en VOD."
         />
-        <RangeField
-          v-if="settings.bossWaveCount > 1"
-          v-model="settings.bossWaveInterval"
-          label="Intervalle"
-          :min="0.3"
-          :max="3"
-          :step="0.1"
-          unit="s"
-        />
-        <RangeField
-          v-model="settings.bossWaveCoverage"
-          label="Largeur d'une demi-vague"
-          :min="0.3"
-          :max="1"
-          :step="0.05"
-          percent
-          hint="Part du diamètre. 50 % = du bord jusqu'au centre ; 60 % par défaut, un peu au-delà."
-        />
-      </template>
+        <RangeField v-model="settings.castTime" label="Incantation (télégraphe)" :min="0.5" :max="8" :step="0.1" unit="s" />
+        <RangeField v-model="settings.timeBetweenCasts" label="Pause entre deux casts" :min="0" :max="15" :step="0.5" unit="s" />
 
-      <template v-else-if="settings.pattern === 'p3gaps'">
-        <RangeField v-model="settings.wallCount" label="Murs par cast" :min="1" :max="8" />
-        <RangeField v-model="settings.wallInterval" label="Intervalle" :min="0.8" :max="4" :step="0.1" unit="s" />
-        <RangeField v-model="settings.gapCount" label="Trous par mur" :min="1" :max="3" />
-        <RangeField v-model="settings.gapWidth" label="Largeur des trous" :min="3" :max="20" :step="0.5" unit="m" />
-      </template>
+        <template v-if="settings.pattern === 'p1'">
+          <RangeField
+            v-model="settings.channelTime"
+            label="Canalisé"
+            :min="2"
+            :max="20"
+            :step="0.5"
+            unit="s"
+            hint="12 s observés en Mythique (après 5 s d'incantation)."
+          />
+          <RangeField
+            v-model="settings.bossWaveCount"
+            label="Demi-vagues par côté"
+            :min="1"
+            :max="4"
+            hint="1 en Mythique : un côté, puis l'autre à mi-canalisé."
+          />
+          <RangeField
+            v-if="settings.bossWaveCount > 1"
+            v-model="settings.bossWaveInterval"
+            label="Intervalle"
+            :min="0.3"
+            :max="3"
+            :step="0.1"
+            unit="s"
+          />
+        </template>
 
-      <template v-else-if="settings.pattern === 'mythicArrows'">
-        <RangeField v-model="settings.arrowCount" label="Flèches par cast" :min="1" :max="6" />
-        <RangeField v-model="settings.arrowInterval" label="Intervalle" :min="0.3" :max="3" :step="0.1" unit="s" />
-        <RangeField v-model="settings.arrowWarnTime" label="Préavis de la flèche" :min="0.5" :max="4" :step="0.1" unit="s" />
-        <RangeField v-model="settings.arrowWaveLength" label="Longueur des vagues" :min="10" :max="60" unit="m" />
-      </template>
+        <template v-else-if="settings.pattern === 'p3gaps'">
+          <RangeField v-model="settings.wallCount" label="Murs par cast" :min="1" :max="8" />
+          <RangeField v-model="settings.wallInterval" label="Intervalle" :min="0.8" :max="4" :step="0.1" unit="s" />
+          <RangeField v-model="settings.gapCount" label="Trous par mur" :min="1" :max="3" />
+          <RangeField v-model="settings.gapWidth" label="Largeur des trous" :min="3" :max="20" :step="0.5" unit="m" />
+        </template>
 
-      <template v-else-if="settings.pattern === 'blinkWall'">
-        <RangeField v-model="settings.blinkWallCount" label="Murs par cast" :min="1" :max="3" />
-        <RangeField v-model="settings.wallInterval" label="Intervalle" :min="1" :max="6" :step="0.1" unit="s" />
-      </template>
+        <template v-else-if="settings.pattern === 'mythicArrows'">
+          <RangeField v-model="settings.arrowCount" label="Flèches par cast" :min="1" :max="6" />
+          <RangeField v-model="settings.arrowInterval" label="Intervalle" :min="0.3" :max="3" :step="0.1" unit="s" />
+          <RangeField v-model="settings.arrowWarnTime" label="Préavis de la flèche" :min="0.5" :max="4" :step="0.1" unit="s" />
+          <RangeField v-model="settings.arrowWaveLength" label="Longueur des vagues" :min="10" :max="60" unit="m" />
+        </template>
+
+        <template v-else-if="settings.pattern === 'blinkWall'">
+          <RangeField v-model="settings.blinkWallCount" label="Murs par cast" :min="1" :max="3" />
+          <RangeField v-model="settings.wallInterval" label="Intervalle" :min="1" :max="6" :step="0.1" unit="s" />
+        </template>
+      </AdvancedSection>
     </section>
 
     <section class="card">
       <h3>Queue d'Ula'tek</h3>
-      <label class="toggle">
-        <input v-model="settings.tailEnabled" type="checkbox" />
-        <span>Queue active</span>
-      </label>
-      <template v-if="settings.tailEnabled">
-        <div class="field">
-          <span class="field__label">Côté (vu depuis le raid)</span>
-          <div class="radios radios--inline">
-            <label><input v-model="settings.tailSide" type="radio" value="left" /> Gauche</label>
-            <label><input v-model="settings.tailSide" type="radio" value="right" /> Droite</label>
-            <label><input v-model="settings.tailSide" type="radio" value="random" /> Aléatoire</label>
+      <RangeField
+        v-if="settings.tailEnabled && settings.pattern === 'p1'"
+        v-model="settings.tailWaveLength"
+        label="Largeur d'une vague"
+        :min="6"
+        :max="40"
+        unit="m"
+      />
+
+      <AdvancedSection :changed="changedFromDefaults(advancedTailKeys(settings))">
+        <label class="toggle">
+          <input v-model="settings.tailEnabled" type="checkbox" />
+          <span>Queue active</span>
+        </label>
+        <template v-if="settings.tailEnabled">
+          <div class="field">
+            <span class="field__label">Côté (vu depuis le raid)</span>
+            <div class="radios radios--inline">
+              <label><input v-model="settings.tailSide" type="radio" value="left" /> Gauche</label>
+              <label><input v-model="settings.tailSide" type="radio" value="right" /> Droite</label>
+              <label><input v-model="settings.tailSide" type="radio" value="random" /> Aléatoire</label>
+            </div>
           </div>
-        </div>
-        <template v-if="settings.pattern === 'p1'">
-          <p class="note">
-            Le côté de la queue décide des 6 points de spawn (2 par numéro), comme sur le plan du raid. Le bout de
-            la queue (repère « Q ») lâche en plus ses propres éventails.
-          </p>
-          <RangeField
-            v-model="settings.tailSpawnDelay"
-            label="Spawn n°1 après le début du canalisé"
-            :min="0"
-            :max="10"
-            :step="0.1"
-            unit="s"
-          />
-          <RangeField
-            v-model="settings.tailWaveInterval"
-            label="Entre les spawns 1 → 2 → 3"
-            :min="0.3"
-            :max="10"
-            :step="0.1"
-            unit="s"
-          />
-          <RangeField v-model="settings.tailFanCount" label="Vagues par spawn (éventail)" :min="1" :max="5" />
-          <RangeField v-model="settings.tailWaveLength" label="Largeur d'une vague" :min="6" :max="40" unit="m" />
-          <RangeField
-            v-model="settings.tailSlamCount"
-            label="Éventails lâchés par le bout de la queue"
-            :min="0"
-            :max="4"
-            hint="En plus des 6 spawns. VOD : 2, à 4 s d'écart."
-          />
-          <template v-if="settings.tailSlamCount > 0">
+          <template v-if="settings.pattern === 'p1'">
+            <p class="note">
+              Le côté de la queue décide des 6 points de spawn (2 par numéro), comme sur le plan du raid. Le bout de
+              la queue (repère « Q ») lâche en plus ses propres éventails.
+            </p>
             <RangeField
-              v-model="settings.tailSlamDelay"
-              label="1er coup de queue après le début du canalisé"
+              v-model="settings.tailSpawnDelay"
+              label="Spawn n°1 après le début du canalisé"
               :min="0"
-              :max="12"
-              :step="0.1"
-              unit="s"
-            />
-            <RangeField
-              v-model="settings.tailSlamInterval"
-              label="Entre deux coups de queue"
-              :min="0.5"
               :max="10"
               :step="0.1"
               unit="s"
             />
-          </template>
-          <label class="toggle">
-            <input v-model="settings.showSpawnMarkers" type="checkbox" />
-            <span>Afficher les repères numérotés</span>
-          </label>
-
-          <label class="toggle">
-            <input v-model="settings.soakEnabled" type="checkbox" />
-            <span>Soaks de la queue (Spectral Coils)</span>
-          </label>
-          <template v-if="settings.soakEnabled">
-            <p class="note">
-              Après les vagues, deux soaks apparaissent au bord, de chaque côté de la queue : finis dedans.
-            </p>
-            <div class="field">
-              <span class="field__label">Ton soak (vu face à la queue)</span>
-              <div class="radios radios--inline">
-                <label><input v-model="settings.soakTarget" type="radio" value="any" /> Au choix</label>
-                <label><input v-model="settings.soakTarget" type="radio" value="left" /> Gauche</label>
-                <label><input v-model="settings.soakTarget" type="radio" value="right" /> Droite</label>
-              </div>
-            </div>
             <RangeField
-              v-model="settings.soakDelay"
-              label="Apparition après le canalisé"
+              v-model="settings.tailWaveInterval"
+              label="Entre les spawns 1 → 2 → 3"
+              :min="0.3"
+              :max="10"
+              :step="0.1"
+              unit="s"
+            />
+            <RangeField v-model="settings.tailFanCount" label="Vagues par spawn (éventail)" :min="1" :max="5" />
+            <RangeField
+              v-model="settings.tailSlamCount"
+              label="Éventails lâchés par le bout de la queue"
               :min="0"
-              :max="8"
-              :step="0.5"
-              unit="s"
+              :max="4"
+              hint="En plus des 6 spawns. VOD : 2, à 4 s d'écart."
             />
-            <RangeField
-              v-model="settings.soakDuration"
-              label="Temps pour rejoindre son soak"
-              :min="2"
-              :max="15"
-              :step="0.5"
-              unit="s"
-              hint="~10 s en VOD."
-            />
-            <RangeField v-model="settings.soakRadius" label="Rayon des soaks" :min="2" :max="10" :step="0.5" unit="m" />
-            <label class="toggle">
-              <input v-model="settings.soakWavesEnabled" type="checkbox" />
-              <span>Vagues pendant les soaks (spawns 1 → 2 → 3)</span>
-            </label>
-            <template v-if="settings.soakWavesEnabled">
+            <template v-if="settings.tailSlamCount > 0">
               <RangeField
-                v-model="settings.soakWavesDelay"
-                label="Spawn n°1 après l'apparition des soaks"
+                v-model="settings.tailSlamDelay"
+                label="1er coup de queue après le début du canalisé"
                 :min="0"
+                :max="12"
+                :step="0.1"
+                unit="s"
+              />
+              <RangeField
+                v-model="settings.tailSlamInterval"
+                label="Entre deux coups de queue"
+                :min="0.5"
                 :max="10"
                 :step="0.1"
                 unit="s"
               />
+            </template>
+            <label class="toggle">
+              <input v-model="settings.showSpawnMarkers" type="checkbox" />
+              <span>Afficher les repères numérotés</span>
+            </label>
+
+            <label class="toggle">
+              <input v-model="settings.soakEnabled" type="checkbox" />
+              <span>Soaks de la queue (Spectral Coils)</span>
+            </label>
+            <template v-if="settings.soakEnabled">
+              <p class="note">
+                Après les vagues, deux soaks apparaissent au bord, de chaque côté de la queue : finis dedans.
+              </p>
+              <div class="field">
+                <span class="field__label">Ton soak (vu face à la queue)</span>
+                <div class="radios radios--inline">
+                  <label><input v-model="settings.soakTarget" type="radio" value="any" /> Au choix</label>
+                  <label><input v-model="settings.soakTarget" type="radio" value="left" /> Gauche</label>
+                  <label><input v-model="settings.soakTarget" type="radio" value="right" /> Droite</label>
+                </div>
+              </div>
               <RangeField
-                v-model="settings.soakWavesInterval"
-                label="Entre les spawns 1 → 2 → 3"
-                :min="0.5"
+                v-model="settings.soakDelay"
+                label="Apparition après le canalisé"
+                :min="0"
                 :max="8"
-                :step="0.1"
+                :step="0.5"
                 unit="s"
-                hint="VOD : des vagues traversent vers les soaks de ~3 s à ~9 s après leur apparition."
               />
+              <RangeField
+                v-model="settings.soakDuration"
+                label="Temps pour rejoindre son soak"
+                :min="2"
+                :max="15"
+                :step="0.5"
+                unit="s"
+                hint="~10 s en VOD."
+              />
+              <RangeField v-model="settings.soakRadius" label="Rayon des soaks" :min="2" :max="10" :step="0.5" unit="m" />
+              <label class="toggle">
+                <input v-model="settings.soakWavesEnabled" type="checkbox" />
+                <span>Vagues pendant les soaks (spawns 1 → 2 → 3)</span>
+              </label>
+              <template v-if="settings.soakWavesEnabled">
+                <RangeField
+                  v-model="settings.soakWavesDelay"
+                  label="Spawn n°1 après l'apparition des soaks"
+                  :min="0"
+                  :max="10"
+                  :step="0.1"
+                  unit="s"
+                />
+                <RangeField
+                  v-model="settings.soakWavesInterval"
+                  label="Entre les spawns 1 → 2 → 3"
+                  :min="0.5"
+                  :max="8"
+                  :step="0.1"
+                  unit="s"
+                  hint="VOD : des vagues traversent vers les soaks de ~3 s à ~9 s après leur apparition."
+                />
+              </template>
             </template>
           </template>
+          <p v-else-if="settings.pattern === 'blinkWall'" class="note">Les murs viennent du boss ou de la queue, au hasard.</p>
         </template>
-        <p v-else-if="settings.pattern === 'blinkWall'" class="note">Les murs viennent du boss ou de la queue, au hasard.</p>
-      </template>
+      </AdvancedSection>
     </section>
 
     <section class="card">
@@ -506,19 +567,6 @@ function startCapture() {
 .card--qte.card--active {
   border-color: rgba(255, 211, 107, 0.55);
   box-shadow: 0 0 0 1px rgba(255, 211, 107, 0.2), 0 0 24px rgba(255, 211, 107, 0.08);
-}
-
-.card--3d.card--active {
-  border-color: rgba(140, 240, 80, 0.5);
-  box-shadow: 0 0 0 1px rgba(140, 240, 80, 0.18), 0 0 24px rgba(140, 240, 80, 0.08);
-}
-
-.toggle--big.toggle--3d {
-  color: #b8f08a;
-}
-
-.toggle--big.toggle--3d input {
-  accent-color: #8cf050;
 }
 
 .toggle--big.toggle--qte {

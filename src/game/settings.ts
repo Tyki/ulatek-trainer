@@ -109,8 +109,7 @@ export interface Settings {
   showBlinkTarget: boolean
   hardcore: boolean
 
-  // Vue 3D (prototype) : seul l'affichage change, le jeu reste le même
-  view3d: boolean
+  // Caméra 3D
   /** Inclinaison de la caméra au-dessus de l'horizon, en degrés (89 = presque vue de dessus) */
   cameraPitch: number
   /** Distance caméra → personnage, en mètres. La caméra suit toujours le personnage, comme en jeu. */
@@ -200,7 +199,6 @@ export const DEFAULT_SETTINGS: Settings = {
   showBlinkTarget: true,
   hardcore: false,
 
-  view3d: false,
   cameraPitch: 55,
   cameraDistance: 35,
 
@@ -254,6 +252,12 @@ export const PATTERNS: PatternInfo[] = [
   },
 ]
 
+/**
+ * Patterns proposés dans le panneau. Pour l'instant, la phase 1 seulement : les autres restent dans le code,
+ * il suffit de les ajouter ici pour qu'ils reviennent (avec le sélecteur, dès qu'il y en a plus d'un).
+ */
+export const OFFERED_PATTERNS: readonly PatternId[] = ['p1']
+
 export function cloneSettings(s: Settings): Settings {
   return { ...s, mage: { ...s.mage } }
 }
@@ -298,7 +302,8 @@ export function mergeSettings(partial: unknown): Settings {
     }
     merged.mage = mage
   }
-  if (!PATTERNS.some((pt) => pt.id === merged.pattern)) merged.pattern = base.pattern
+  // Un pattern retiré du panneau ne doit pas rester coché, sans sélecteur pour en sortir.
+  if (!OFFERED_PATTERNS.includes(merged.pattern)) merged.pattern = base.pattern
   // Le prototype 3D a d'abord permis de reculer la caméra jusqu'à 80 m.
   merged.cameraDistance = clamp(merged.cameraDistance, 5, MAX_CAMERA_DISTANCE)
   merged.cameraPitch = clamp(merged.cameraPitch, CAMERA_PITCH_RANGE.min, CAMERA_PITCH_RANGE.max)

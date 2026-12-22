@@ -6,6 +6,7 @@ import {
   MAGE_PRESETS,
   MAX_CAMERA_DISTANCE,
   mergeSettings,
+  OFFERED_PATTERNS,
   YARD,
 } from '../settings'
 
@@ -30,6 +31,18 @@ describe('sauvegarde des réglages', () => {
     const diff = diffSettings(s)
     expect(diff).toEqual({ arenaRadius: 45, mage: { enabled: true, keyCode: 'KeyQ' } })
     expect(mergeSettings(JSON.parse(JSON.stringify(diff)))).toEqual(s)
+  })
+})
+
+describe('patterns proposés', () => {
+  it('ne propose pour l’instant que la phase 1', () => {
+    expect(OFFERED_PATTERNS).toEqual(['p1'])
+  })
+
+  it('ramène à la phase 1 un pattern enregistré qui n’est plus proposé', () => {
+    expect(mergeSettings({ pattern: 'p3gaps' }).pattern).toBe('p1')
+    expect(mergeSettings({ pattern: 'blinkWall' }).pattern).toBe('p1')
+    expect(mergeSettings({ pattern: 'inconnu' }).pattern).toBe('p1')
   })
 })
 
