@@ -50,6 +50,20 @@ Le jeu s'affiche en 3D (Three.js). Le moteur, lui, reste plan : les vagues et le
 - Three.js est téléchargé à part, une fois la page affichée : le bouton « Démarrer » attend la fin du chargement.
   Sans WebGL, un message demande d'activer l'accélération matérielle du navigateur.
 
+## Autres joueurs (PNJ)
+
+Sept autres joueurs, aux couleurs de leur classe, sont dans la salle (de 0 à 19, réglable dans « Joueur et aides »). Ils
+courent à la même vitesse que le joueur, avec la même hitbox, évitent les vagues et vont se placer dans les soaks.
+
+- **Esquive** : quatre fois par seconde, `src/game/npcs.ts` calcule une carte de survie commune (cases de 1,6 m, 12 s
+  d'avance) : pour chaque case et chaque instant, jusqu'à quand on peut éviter toutes les vagues connues. Chaque PNJ va
+  ensuite vers un point qu'il peut rejoindre sans rien traverser et d'où la carte dit qu'il s'en sortira.
+- **Ce qu'ils savent** : les demi-vagues d'Ula'tek dès l'incantation, celles des spawns 2 s avant leur départ.
+- **Ils ne se touchent pas** : ils évitent les places et les trajets des autres, et sont écartés à 2,3 m au besoin (un
+  personnage fait 2 m de large). Le joueur, lui, n'est jamais poussé ni bloqué.
+- **Ils se trompent parfois** : environ une touche tous les six casts par PNJ avec les réglages par défaut (un cast
+  lance une quarantaine de vagues). Un PNJ touché flashe en rouge ; rien n'entre dans les statistiques du joueur.
+
 ## Patterns
 
 Pour l'instant, le panneau ne propose que la phase 1 : le sélecteur de pattern est masqué. Les autres patterns
@@ -89,7 +103,8 @@ src/
 │   ├── engine.ts          # boucle à pas fixe, collisions, Blink (charges/recharge), casts, stats
 │   ├── patterns.ts        # génération des vagues par pattern
 │   ├── geometry.ts        # vecteurs, collision cercle/vague, traversée de Blink
-│   ├── renderer3d.ts      # rendu 3D (Three.js) : salle, Ula'tek, queue, vagues, joueur ; textes sur un calque canvas
+│   ├── npcs.ts            # autres joueurs du raid : carte de survie, choix du chemin, écartement
+│   ├── renderer3d.ts      # rendu 3D (Three.js) : salle, Ula'tek, queue, vagues, joueurs ; textes sur un calque canvas
 │   ├── camera3d.ts        # caméra qui suit le personnage, passage écran ↔ sol
 │   ├── settings.ts        # types et valeurs par défaut des réglages
 │   ├── keys.ts            # libellés et mapping clavier/souris

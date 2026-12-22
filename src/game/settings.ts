@@ -1,4 +1,5 @@
 import { clamp } from './geometry'
+import { NPC_MAX } from './npcs'
 
 export type PatternId = 'p1' | 'p3gaps' | 'mythicArrows' | 'blinkWall'
 export type TailSideSetting = 'left' | 'right' | 'random'
@@ -109,6 +110,9 @@ export interface Settings {
   showBlinkTarget: boolean
   hardcore: boolean
 
+  /** Autres joueurs du raid, pilotés par le jeu : ils esquivent aussi les vagues */
+  npcCount: number
+
   // Caméra 3D
   /** Inclinaison de la caméra au-dessus de l'horizon, en degrés (89 = presque vue de dessus) */
   cameraPitch: number
@@ -198,6 +202,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showSpawnMarkers: true,
   showBlinkTarget: true,
   hardcore: false,
+
+  npcCount: 7,
 
   cameraPitch: 55,
   cameraDistance: 35,
@@ -307,5 +313,6 @@ export function mergeSettings(partial: unknown): Settings {
   // Le prototype 3D a d'abord permis de reculer la caméra jusqu'à 80 m.
   merged.cameraDistance = clamp(merged.cameraDistance, 5, MAX_CAMERA_DISTANCE)
   merged.cameraPitch = clamp(merged.cameraPitch, CAMERA_PITCH_RANGE.min, CAMERA_PITCH_RANGE.max)
+  merged.npcCount = clamp(Math.round(merged.npcCount), 0, NPC_MAX)
   return merged
 }

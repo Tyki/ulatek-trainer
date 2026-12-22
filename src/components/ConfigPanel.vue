@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settings'
+import { NPC_MAX } from '@/game/npcs'
 import {
   CAMERA_PITCH_RANGE,
   DEFAULT_SETTINGS,
@@ -520,6 +521,13 @@ function startCapture() {
         :max="60"
         unit="m"
         hint="Plateforme octogonale. Distance du centre à un côté plat."
+      />
+      <RangeField
+        v-model="settings.npcCount"
+        label="Autres joueurs (PNJ)"
+        :min="0"
+        :max="NPC_MAX"
+        hint="Ils esquivent les vagues à ta vitesse, vont aux soaks et ne se touchent jamais. 0 = seul dans la salle."
       />
       <label class="toggle">
         <input v-model="settings.showPaths" type="checkbox" />

@@ -11,6 +11,7 @@ import {
   vec,
   type WaveShape,
 } from './geometry'
+import { createNpc, moveNpc, npcHomes, NpcPlanner, separateNpcs, threatOf, type KnownWave, type Npc, type NpcWorld } from './npcs'
 import { buildCast } from './patterns'
 import {
   drawQteSequence,
@@ -214,6 +215,12 @@ export class Game {
   splashes: Splash[] = []
   hitFlash = 0
 
+  /** Autres joueurs du raid, pilotés par le jeu */
+  npcs: Npc[] = []
+  /** Vagues prises par les PNJ depuis le début de la partie */
+  npcHits = 0
+  private npcPlanner = new NpcPlanner()
+
   private nextWaveId = 1
   private nextSoakId = 1
   private nextCastId = 1
@@ -241,6 +248,7 @@ export class Game {
       this.blink.charges = max
     }
     this.player.pos = clampToOctagon(this.player.pos, this.arenaRadius - PLAYER_RADIUS)
+    if (next.npcCount !== prev.npcCount || next.arenaRadius !== prev.arenaRadius) this.placeNpcs()
     // Nouvelles touches possibles ou nouvelle longueur : on retire une séquence tout de suite.
     if (
       next.qteEnabled !== prev.qteEnabled ||
@@ -278,6 +286,29 @@ export class Game {
     this.trails = []
     this.splashes = []
     this.hitFlash = 0
+    this.npcs = []
+    this.npcHits = 0
+    this.npcPlanner.reset()
+    this.placeNpcs()
+  }
+
+  /**
+   * Ajuste le nombre de PNJ. Ceux qui restent gardent leur position ; les nouveaux arrivent à leur place
+   * au repos (un cercle lâche autour du centre).
+   */
+  private placeNpcs(): void {
+    const s = this.settings
+    const count = Math.max(0, Math.round(s.npcCount))
+    const homes = npcHomes(count, s.arenaRadius)
+    this.npcs = homes.map((home, i) => {
+      const kept = this.npcs[i]
+      if (!kept) return createNpc(i, home)
+      kept.home = home
+      kept.pos = clampToOctagon(kept.pos, s.arenaRadius - PLAYER_RADIUS)
+      kept.target = { ...kept.pos }
+      return kept
+    })
+    separateNpcs(this.npcs, this.player.pos, s.arenaRadius, PLAYER_RADIUS)
   }
 
   start(): void {
@@ -314,6 +345,7 @@ export class Game {
     this.stats.elapsed += dt
 
     this.movePlayer(dt)
+    this.updateNpcs(dt)
     this.updateBlinkCharges()
     this.updateQte()
 
@@ -341,6 +373,41 @@ export class Game {
     if (this.cast && nextTail) {
       const eta = this.cast.start + nextTail.at - this.time
       if (eta < 0.8) this.tailChargeUntil = this.time + eta
+    }
+  }
+
+  private updateNpcs(dt: number): void {
+    if (this.npcs.length === 0) return
+    const s = this.settings
+    this.npcPlanner.update(this.npcs, this.time, () => this.npcWorld())
+    for (const npc of this.npcs) moveNpc(npc, dt, s.moveSpeed)
+    separateNpcs(this.npcs, this.player.pos, s.arenaRadius, PLAYER_RADIUS)
+  }
+
+  /** Ce que les PNJ savent du combat : les vagues en cours et celles du cast déjà annoncées. */
+  private npcWorld(): NpcWorld {
+    const waves: KnownWave[] = []
+    for (const w of this.waves) {
+      if (w.finished) continue
+      waves.push({ threat: threatOf(w, w.traveled), spawnAt: this.time - w.age, boss: w.source === 'boss' })
+    }
+    const cast = this.cast
+    if (cast) {
+      for (const e of cast.pending) {
+        if (e.kind !== 'wave') continue
+        const at = cast.start + e.at
+        waves.push({ threat: threatOf(e.spec, -(at - this.time) * e.spec.speed), spawnAt: at, boss: e.spec.source === 'boss' })
+      }
+    }
+    return {
+      time: this.time,
+      arenaRadius: this.arenaRadius,
+      speed: this.settings.moveSpeed,
+      hitRadius: PLAYER_RADIUS,
+      waves,
+      soaks: this.soaks,
+      player: this.player.pos,
+      npcs: this.npcs,
     }
   }
 
@@ -575,6 +642,8 @@ export class Game {
     }
     this.cast = null
     this.nextCastAt = this.time + this.settings.timeBetweenCasts
+    // Toutes les vagues du cast sont passées : plus besoin de s'en souvenir.
+    for (const npc of this.npcs) npc.hitBy.clear()
   }
 
   static waveShape(w: Wave): WaveShape {
@@ -603,8 +672,15 @@ export class Game {
         w.fade = FADE_TIME
         continue
       }
-      if (!w.hitPlayer && circleHitsWave(this.player.pos, PLAYER_RADIUS, Game.waveShape(w))) {
+      const shape = Game.waveShape(w)
+      if (!w.hitPlayer && circleHitsWave(this.player.pos, PLAYER_RADIUS, shape)) {
         this.onHit(w)
+      }
+      for (const npc of this.npcs) {
+        if (npc.hitBy.has(w.id) || !circleHitsWave(npc.pos, PLAYER_RADIUS, shape)) continue
+        npc.hitBy.add(w.id)
+        npc.lastHitAt = this.time
+        this.npcHits++
       }
     }
     this.waves = this.waves.filter((w) => !w.finished || w.fade > 0)

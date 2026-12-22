@@ -16,6 +16,7 @@ import {
   type WaveShape,
 } from './geometry'
 import { TAIL_TIP_Y_RATIO, tailSpawnPoints, tailTipPoint } from './patterns'
+import type { Npc } from './npcs'
 import type { Side, Vec, WaveSpec } from './types'
 
 /*
@@ -721,7 +722,7 @@ class Tail {
 
 // ---------------------------------------------------------------- personnage
 
-class PlayerMesh {
+class CharacterMesh {
   readonly group = new THREE.Group()
   private readonly material = new THREE.MeshStandardMaterial({ roughness: 0.45, emissiveIntensity: 0.35 })
 
@@ -737,15 +738,25 @@ class PlayerMesh {
     this.group.add(nose)
   }
 
-  update(game: Game): void {
-    const { pos, facing, z } = game.player
+  update(pos: Vec, facing: Vec, z: number, color: number): void {
     this.group.position.set(pos.x, z, pos.y)
     this.group.rotation.y = Math.atan2(facing.x, facing.y)
-    const color = game.settings.mage.enabled ? 0x3fc7eb : 0xf2d184
     this.material.color.setHex(color)
     this.material.emissive.setHex(color)
-    this.group.visible = game.status !== 'dead' || Math.floor(game.time * 6) % 2 === 0
   }
+}
+
+/**
+ * Couleurs de classe des autres joueurs. Sans le mage (bleu clair, réservé au joueur)
+ * ni le chevalier de la mort (rouge, comme le flash d'un PNJ touché).
+ */
+const NPC_COLORS = [0xf48cba, 0x0070dd, 0xff7c0a, 0xffffff, 0x8788ee, 0xa330c9, 0x00ff98, 0xc69b6d, 0x33937f, 0xfff468, 0xaad372]
+/** Durée du flash rouge d'un PNJ touché (s) */
+const NPC_HIT_FLASH = 0.6
+const HIT_COLOR = 0xff2020
+
+function npcColor(npc: Npc, time: number): number {
+  return time - npc.lastHitAt < NPC_HIT_FLASH ? HIT_COLOR : NPC_COLORS[npc.id % NPC_COLORS.length]!
 }
 
 // ---------------------------------------------------------------- rendu
@@ -769,7 +780,8 @@ export class Renderer3D {
   private arenaKey = ''
   private readonly boss = new Boss()
   private readonly tail = new Tail()
-  private readonly player = new PlayerMesh()
+  private readonly player = new CharacterMesh()
+  private readonly npcs: CharacterMesh[] = []
   private readonly waves = new Map<number, WaveMesh>()
   private readonly columns = new Map<number, THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>()
   private readonly floor: FlatBatch
@@ -852,7 +864,7 @@ export class Renderer3D {
       const charging = game.time < game.tailChargeUntil && game.status === 'running'
       this.tail.update(game.tailSide, game.arenaRadius, now, charging)
     }
-    this.player.update(game)
+    this.syncCharacters(game)
     this.syncWaves(game)
     this.syncColumns(game, now)
 
@@ -867,6 +879,7 @@ export class Renderer3D {
     if (s.pattern === 'p1' && s.tailEnabled && s.showSpawnMarkers) this.paintSpawnMarkers(game, now)
     if (s.mage.enabled && s.showBlinkTarget && game.status !== 'dead') this.paintBlinkTarget(game)
     this.paintTrails(game)
+    this.paintNpcs(game)
     this.paintPlayer(game)
     this.floor.end()
     this.free.end()
@@ -884,6 +897,25 @@ export class Renderer3D {
     disposeTree(this.scene)
     this.renderer.dispose()
     this.renderer.forceContextLoss()
+  }
+
+  // ---------------------------------------------------------------- personnages
+
+  private syncCharacters(game: Game): void {
+    const { pos, facing, z } = game.player
+    this.player.update(pos, facing, z, game.settings.mage.enabled ? 0x3fc7eb : 0xf2d184)
+    this.player.group.visible = game.status !== 'dead' || Math.floor(game.time * 6) % 2 === 0
+
+    while (this.npcs.length < game.npcs.length) {
+      const mesh = new CharacterMesh()
+      this.npcs.push(mesh)
+      this.scene.add(mesh.group)
+    }
+    this.npcs.forEach((mesh, i) => {
+      const npc = game.npcs[i]
+      mesh.group.visible = npc !== undefined
+      if (npc) mesh.update(npc.pos, npc.facing, 0, npcColor(npc, game.time))
+    })
   }
 
   // ---------------------------------------------------------------- salle
@@ -1236,6 +1268,17 @@ export class Renderer3D {
     const tip = add(p, scale(dir, 1.9))
     const base = add(p, scale(dir, 1.25))
     f.tri(tip, add(base, scale(side, 0.4)), sub(base, scale(side, 0.4)), rgba(C.white, 0.9))
+  }
+
+  /** Au sol, un PNJ n'a que son cercle, plus discret que celui du joueur : on doit se retrouver d'un coup d'œil. */
+  private paintNpcs(game: Game): void {
+    const f = this.free.at(DECAL_Y + 0.01)
+    for (const npc of game.npcs) {
+      const hex = npcColor(npc, game.time)
+      const color = lin((hex >> 16) & 255, (hex >> 8) & 255, hex & 255)
+      f.ring(npc.pos, 0.88, 1, rgba(color, 0.55))
+      f.disc(npc.pos, 0.88, rgba(color, 0.08))
+    }
   }
 
   // ---------------------------------------------------------------- textes par-dessus

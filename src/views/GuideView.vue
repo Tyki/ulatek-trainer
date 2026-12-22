@@ -57,6 +57,12 @@ import { OFFERED_PATTERNS } from '@/game/settings'
           hitbox (1 m) : une vague ne te touche que si elle l'atteint.
         </li>
         <li>
+          <strong>Les autres joueurs</strong> (7 par défaut, réglable de 0 à 19 dans le panneau) sont pilotés par le jeu. Ils
+          courent à ta vitesse, cherchent eux aussi à éviter les vagues et vont se placer dans les soaks. Ils ne se touchent
+          jamais, et s'écartent si tu leur fonces dessus : ils ne te bloquent pas. Ils ne sont pas parfaits : un flash rouge
+          signale celui qui vient de prendre une vague. Leurs touches ne comptent pas dans tes statistiques.
+        </li>
+        <li>
           <strong>La queue</strong> sort de l'eau au milieu du côté gauche ou droit (vu depuis le raid). Son côté décide de
           6 points de spawn autour de la plateforme, numérotés 1, 2 et 3 comme sur le plan du raid (2 points par numéro).
           Pendant le canalisé, les deux spawns n°1 partent ensemble, puis les n°2, puis les n°3. Chaque spawn lance un
