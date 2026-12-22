@@ -23,6 +23,13 @@ Chaque push sur `main` lance le workflow `.github/workflows/deploy.yml` : tests,
 Pages. Le build marche dans n'importe quel dossier (chemins relatifs) et la navigation passe par `#` (`/#/aide`),
 donc aucun réglage serveur n'est nécessaire.
 
+**Mise à jour forcée** (`src/update.ts`) : la page se recharge toute seule quand une version plus récente est en ligne.
+Elle relit l'`index.html` publié à l'ouverture, à chaque retour sur l'onglet et toutes les 5 minutes, et compare les
+fichiers qu'il demande (leur nom contient une empreinte du contenu) à ceux qu'elle a chargés. Pendant une partie,
+le rechargement attend la pause, la réinitialisation ou, après une mort, le clic sur « Rejouer » (seule exception : ouvrir
+l'aide quand la mise en ligne a remplacé son fichier). Les réglages sont conservés, pas les statistiques de la partie.
+Rien de tout cela n'est actif avec `npm run dev`.
+
 ## Jouer
 
 - **Déplacement** : ZQSD / WASD (touches physiques, donc AZERTY et QWERTY marchent) ou les flèches.
@@ -111,6 +118,7 @@ src/
 │   ├── qte.ts             # niveau 2 : touches et tirage des séquences de rotation
 │   └── __tests__/         # tests Vitest
 ├── stores/settings.ts     # store Pinia (persisté)
+├── update.ts              # recharge la page quand une nouvelle version est en ligne
 ├── components/            # GameCanvas, ConfigPanel, AdvancedSection, BlinkButton, QteBar, CooldownSwipe, CastBar,
 │                          # StatsPanel, RangeField
 ├── views/                 # TrainerView (/) et GuideView (/aide)

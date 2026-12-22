@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
+import { updater } from '@/update'
 import { Game, idleInput } from '@/game/engine'
 import { mouseCode, MOVE_KEYS } from '@/game/keys'
 import { add, clamp, groundForward, scale } from '@/game/geometry'
@@ -52,6 +53,12 @@ watch(
   () => store.settings,
   (s) => game.setSettings(s),
   { deep: true },
+)
+
+// Une nouvelle version de l'app ne coupe pas une partie en cours, et laisse lire le résultat après une mort.
+watch(
+  () => hud.value.status === 'running' || hud.value.status === 'dead',
+  (busy) => updater.hold(busy),
 )
 
 function resize() {
@@ -164,7 +171,7 @@ function onKeyDown(e: KeyboardEvent) {
   }
   if (e.code === 'Enter' || e.code === 'NumpadEnter') {
     if (game.status !== 'running' && canPlay()) {
-      game.start()
+      play()
       e.preventDefault()
     }
   }
@@ -200,7 +207,7 @@ function blinkOnRightClick(): boolean {
 function onCanvasMouseDown(e: MouseEvent) {
   // Rend le focus au jeu (un curseur de réglage garderait sinon les flèches du clavier).
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  if (e.button === 0 && game.status !== 'running' && canPlay()) game.start()
+  if (e.button === 0 && game.status !== 'running') play()
   if (e.button === 2 && scene && !blinkOnRightClick()) startMouselook()
 }
 
@@ -245,12 +252,9 @@ function onWindowMouseUp(e: MouseEvent) {
   }
 }
 
-function start() {
-  if (canPlay()) game.start()
-}
-
-function restart() {
-  game.reset()
+/** Démarre, reprend ou rejoue. Une nouvelle version de l'app en attente passe d'abord. */
+function play() {
+  if (!canPlay() || updater.apply()) return
   game.start()
 }
 
@@ -276,6 +280,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   mounted = false
+  updater.hold(false)
   cancelAnimationFrame(raf)
   stopMouselook()
   scene?.dispose()
@@ -363,13 +368,13 @@ onBeforeUnmount(() => {
             Ce navigateur n'affiche pas la 3D (WebGL). Active l'accélération matérielle dans ses réglages, puis
             recharge la page.
           </p>
-          <button v-else type="button" class="btn btn--primary" :disabled="sceneState !== 'ready'" @click="start">
+          <button v-else type="button" class="btn btn--primary" :disabled="sceneState !== 'ready'" @click="play">
             {{ sceneState === 'ready' ? 'Démarrer (Entrée)' : 'Chargement de la 3D…' }}
           </button>
         </template>
         <template v-else-if="hud.status === 'paused'">
           <h2>Pause</h2>
-          <button type="button" class="btn btn--primary" @click="start">Reprendre (Échap)</button>
+          <button type="button" class="btn btn--primary" @click="play">Reprendre (Échap)</button>
         </template>
         <template v-else>
           <h2 class="overlay__dead">Tu es mort</h2>
@@ -380,7 +385,7 @@ onBeforeUnmount(() => {
               Rotation : {{ hud.stats.qteDone }} / {{ hud.stats.qteDone + hud.stats.qteMissed }} séquence(s).
             </template>
           </p>
-          <button type="button" class="btn btn--primary" @click="restart">Rejouer (Entrée)</button>
+          <button type="button" class="btn btn--primary" @click="play">Rejouer (Entrée)</button>
         </template>
       </div>
     </div>
