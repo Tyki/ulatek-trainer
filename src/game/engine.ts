@@ -4,6 +4,7 @@ import {
   clampToOctagon,
   length,
   normalize,
+  rotate,
   scale,
   segmentCrossesWave,
   sub,
@@ -20,7 +21,7 @@ import {
   qtePool,
   qteTimeLimit,
 } from './qte'
-import { cloneSettings, type Settings } from './settings'
+import { cloneSettings, YARD, type Settings } from './settings'
 import type {
   BlinkTrail,
   CastPlan,
@@ -40,6 +41,9 @@ import type {
 
 export const PLAYER_RADIUS = 0.5
 export const DEBUFF_DURATION = 10
+/** Saut (barre d'espace), avec la physique de WoW : 7,96 yards/s vers le haut, gravité de 19,29 yards/s². */
+export const JUMP_SPEED = 7.95554 * YARD
+export const GRAVITY = 19.29110527 * YARD
 const FIXED_STEP = 1 / 120
 const FADE_TIME = 0.35
 
@@ -56,7 +60,35 @@ export interface InputState {
   down: boolean
   left: boolean
   right: boolean
+  /** Barre d'espace maintenue : saute, puis ressaute à chaque atterrissage */
+  jump: boolean
 }
+
+export interface PlayerState {
+  pos: Vec
+  facing: Vec
+  lastMove: Vec
+  /**
+   * Hauteur des pieds pendant un saut (environ 1,5 m au plus haut, 0,83 s en l'air).
+   * Seulement visuel : la hitbox reste au sol, sauter n'évite pas les vagues.
+   */
+  z: number
+  /** Vitesse verticale, en m/s */
+  vz: number
+  /** Direction figée pendant le saut, comme en jeu (nulle = saut sur place) */
+  airMove: Vec
+}
+
+export const newPlayer = (pos: Vec): PlayerState => ({
+  pos,
+  facing: vec(0, -1),
+  lastMove: vec(0, -1),
+  z: 0,
+  vz: 0,
+  airMove: vec(0, 0),
+})
+
+export const idleInput = (): InputState => ({ up: false, down: false, left: false, right: false, jump: false })
 
 /** Niveau 2 : séquence de touches en cours */
 export interface QteState {
@@ -150,9 +182,14 @@ export class Game {
   time = 0
   private accumulator = 0
 
-  player = { pos: vec(0, 0), facing: vec(0, -1), lastMove: vec(0, -1) }
-  input: InputState = { up: false, down: false, left: false, right: false }
+  player: PlayerState = newPlayer(vec(0, 0))
+  input: InputState = idleInput()
   aim: Vec | null = null
+  /**
+   * Cap de la caméra 3D, en radians (0 = face à Ula'tek, positif = tournée vers la gauche).
+   * Les touches suivent la caméra, comme en jeu : « haut » avance dans l'axe de la caméra. Toujours 0 en 2D.
+   */
+  moveYaw = 0
 
   waves: Wave[] = []
   telegraphs: Telegraph[] = []
@@ -220,7 +257,7 @@ export class Game {
     this.status = 'idle'
     this.time = 0
     this.accumulator = 0
-    this.player = { pos: vec(0, s.arenaRadius * 0.35), facing: vec(0, -1), lastMove: vec(0, -1) }
+    this.player = newPlayer(vec(0, s.arenaRadius * 0.35))
     this.waves = []
     this.telegraphs = []
     this.soaks = []
@@ -307,16 +344,43 @@ export class Game {
     }
   }
 
-  private movePlayer(dt: number): void {
-    const s = this.settings
+  /** Direction demandée au clavier (unitaire, ou nulle), dans le repère de la caméra. */
+  private moveInput(): Vec {
     const { up, down, left, right } = this.input
     const move = normalize(vec((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0)))
+    if (move.x === 0 && move.y === 0) return move
+    return this.moveYaw ? rotate(move, -this.moveYaw) : move
+  }
+
+  airborne(): boolean {
+    return this.player.z > 0 || this.player.vz > 0
+  }
+
+  private movePlayer(dt: number): void {
+    const s = this.settings
+    const p = this.player
+    const input = this.moveInput()
+    // Comme en jeu : on ne saute que depuis le sol, et on ne change plus de direction avant d'atterrir.
+    if (this.input.jump && !this.airborne()) {
+      p.vz = JUMP_SPEED
+      p.airMove = input
+    }
+    const airborne = this.airborne()
+    const move = airborne ? p.airMove : input
     if (move.x !== 0 || move.y !== 0) {
       this.player.lastMove = move
       this.player.pos = clampToOctagon(
         add(this.player.pos, scale(move, s.moveSpeed * dt)),
         s.arenaRadius - PLAYER_RADIUS,
       )
+    }
+    if (airborne) {
+      p.vz -= GRAVITY * dt
+      p.z += p.vz * dt
+      if (p.z <= 0) {
+        p.z = 0
+        p.vz = 0
+      }
     }
     if (this.aim) {
       const toAim = sub(this.aim, this.player.pos)
@@ -522,6 +586,7 @@ export class Game {
       gaps: w.gaps,
       bend: w.bend,
       piece: w.piece,
+      step: w.step,
     }
   }
 
@@ -561,8 +626,7 @@ export class Game {
   /** Direction du Blink selon le réglage : orientation (souris) ou déplacement en cours. */
   blinkDirection(): Vec {
     if (this.settings.mage.direction === 'movement') {
-      const { up, down, left, right } = this.input
-      const move = normalize(vec((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0)))
+      const move = this.airborne() ? this.player.airMove : this.moveInput()
       if (move.x !== 0 || move.y !== 0) return move
       return this.player.lastMove
     }

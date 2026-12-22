@@ -9,7 +9,15 @@
           <kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> (AZERTY), <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> (QWERTY)
           ou les flèches : déplacement. Les touches sont lues par position physique, donc les deux claviers marchent.
         </li>
+        <li>
+          <kbd>Espace</kbd> : saut, comme en jeu (environ 1,5 m, direction figée jusqu'à l'atterrissage). Maintenue, elle
+          enchaîne les sauts. Sauter n'évite pas les vagues.
+        </li>
         <li>Souris : orientation du personnage. Par défaut le Blink part vers le curseur, comme l'orientation en jeu.</li>
+        <li>
+          Vue 3D : clic droit maintenu pour tourner la caméra, comme en jeu. Le personnage se tourne avec elle et les
+          touches de déplacement suivent la caméra.
+        </li>
         <li>
           Blink : <kbd>F</kbd> par défaut. Tu peux le relier à n'importe quelle touche ou à un bouton de souris
           (molette, clic droit, boutons latéraux) dans le panneau.
@@ -32,12 +40,13 @@
         <li>
           <strong>Ula'tek</strong> est au nord de la plateforme. <em>Caustic Waves</em>, c'est 5 s d'incantation puis 12 s de
           canalisé. Pendant l'incantation, elle lève une aile. Au début du canalisé, une demi-vague balaie ce côté, du bord
-          jusqu'au centre : cours de l'autre côté. À mi-canalisé, elle baisse cette aile, lève l'autre et envoie l'autre
+          jusqu'un peu au-delà du centre : cours de l'autre côté. À mi-canalisé, elle baisse cette aile, lève l'autre et envoie l'autre
           moitié : repasse juste derrière la première demi-vague, ou au Blink.
         </li>
         <li>
           <strong>Les vagues</strong> sont des croissants de venin. Les pointes de chaque croissant sont un peu en retrait, et la
-          zone qui touche correspond exactement à ce qui est dessiné.
+          zone qui touche correspond exactement à ce qui est dessiné. Les demi-vagues d'Ula'tek sont en escalier : le
+          croissant du bord arrive en premier, chaque marche vers le centre est un peu en retrait.
         </li>
         <li>
           <strong>Ton personnage</strong> fait 2 m de large, à l'échelle de la salle. Le disque sombre au centre est ta
@@ -47,7 +56,8 @@
           <strong>La queue</strong> sort de l'eau au milieu du côté gauche ou droit (vu depuis le raid). Son côté décide de
           6 points de spawn autour de la plateforme, numérotés 1, 2 et 3 comme sur le plan du raid (2 points par numéro).
           Pendant le canalisé, les deux spawns n°1 partent ensemble, puis les n°2, puis les n°3. Chaque spawn lance un
-          éventail de 3 grands croissants vers la plateforme. Le repère d'un spawn pulse juste avant qu'il parte.
+          éventail de 3 grands croissants, dans des angles tirés au hasard à chaque fois, toujours vers la
+          plateforme. Le repère d'un spawn pulse juste avant qu'il parte.
           En plus, le bout de la queue (repère «&nbsp;Q&nbsp;») fouette et lâche lui aussi un éventail, deux fois à 4 s
           d'écart (3,2 s puis 7,2 s après le début du canalisé, comme sur la VOD).
           <ul>
@@ -126,8 +136,9 @@
         demi-vague arrive au bord opposé quand la seconde part) et son épaisseur fait environ 1/10 de la plateforme. C'est
         pour ça que la vitesse se règle en temps de traversée : la proportion reste juste quelle que soit la taille
         choisie. Les points de spawn et
-        leur ordre viennent d'un plan de raid. Le reste (taille réelle de la salle en mètres, moment de chaque spawn,
-        angle des éventails) n'est donné nulle part : ce sont des estimations, et tout se règle dans le panneau.
+        leur ordre viennent d'un plan de raid. Le reste (taille réelle de la salle en mètres, moment de chaque spawn)
+        n'est donné nulle part : ce sont des estimations, et tout se règle dans le panneau. Les angles des éventails ne se
+        règlent pas : ils sont tirés au hasard à chaque spawn, toujours vers la plateforme.
       </p>
       <p>
         Les distances sont en vrais mètres. Le jeu compte en yards, que le client français affiche en « mètres » :

@@ -7,8 +7,11 @@ import {
   octagonSupport,
   segmentCrossesWave,
   solidIntervals,
+  toWaveLocal,
   travelToExit,
   vec,
+  waveLag,
+  wavePieces,
   type WaveShape,
 } from '../geometry'
 
@@ -56,6 +59,40 @@ describe('croissants', () => {
   })
 })
 
+describe('vague en escalier', () => {
+  // 4 croissants droits de 5 m, le côté +u en tête (u = -x : à gauche), 1 m de retrait par marche.
+  const stairs: WaveShape = { ...wave(), thickness: 2, piece: 5, step: 1 }
+
+  it('cale le croissant de tête sur le centre de la vague, les autres en retrait', () => {
+    expect(wavePieces(stairs).map((p) => [p.u0, p.u1, p.shift])).toEqual([
+      [-10, -5, -3],
+      [-5, 0, -2],
+      [0, 5, -1],
+      [5, 10, 0],
+    ])
+    expect(waveLag(stairs)).toBe(3)
+    expect(waveLag({ ...stairs, step: -1, bend: 0.5 })).toBe(3.5)
+  })
+
+  it('touche chaque marche à sa hauteur', () => {
+    expect(circleHitsWave(vec(-7.5, 0), 0.5, stairs)).toBe(true)
+    expect(circleHitsWave(vec(7.5, 0), 0.5, stairs)).toBe(false)
+    expect(circleHitsWave(vec(7.5, -3), 0.5, stairs)).toBe(true)
+    expect(toWaveLocal(vec(7.5, -3), stairs).v).toBeCloseTo(0)
+  })
+
+  it('touche au coin de la marche voisine, plus avancée', () => {
+    // Centre en face d'une marche en retrait (u = 4.8), mais le bord du cercle atteint la marche de tête.
+    expect(circleHitsWave(vec(-4.8, 0.8), 0.5, stairs)).toBe(true)
+    expect(circleHitsWave(vec(-4.2, 0.8), 0.5, stairs)).toBe(false)
+  })
+
+  it('suit les marches pour un Blink à travers la vague', () => {
+    expect(segmentCrossesWave(vec(7.5, 1), vec(7.5, -6), stairs)).toBe(true)
+    expect(segmentCrossesWave(vec(7.5, 1), vec(7.5, -1), stairs)).toBe(false)
+  })
+})
+
 describe('segmentCrossesWave', () => {
   it('détecte une traversée complète', () => {
     expect(segmentCrossesWave(vec(0, 5), vec(0, -5), wave())).toBe(true)
@@ -82,6 +119,8 @@ describe('utilitaires', () => {
 
   it('calcule la distance pour traverser toute la plateforme', () => {
     expect(travelToExit(vec(0, -42), vec(0, 1), 40, 2)).toBe(40 + 1 + 1 + 42)
+    // Avec un retrait (pointes, marches), la vague va plus loin pour que sa fin sorte aussi.
+    expect(travelToExit(vec(0, -42), vec(0, 1), 40, 2, 3)).toBe(40 + 1 + 3 + 1 + 42)
   })
 
   it('a des côtés plats au nord, au sud, à l’est et à l’ouest', () => {

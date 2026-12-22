@@ -25,6 +25,8 @@ donc aucun réglage serveur n'est nécessaire.
 ## Jouer
 
 - **Déplacement** : ZQSD / WASD (touches physiques, donc AZERTY et QWERTY marchent) ou les flèches.
+- **Saut** : `Espace`, comme en jeu : environ 1,5 m de haut, 0,8 s en l'air, direction figée jusqu'à
+  l'atterrissage. Maintenue, elle enchaîne les sauts. Sauter n'évite pas les vagues (la hitbox reste au sol).
 - **Orientation** : la souris. Le Blink part vers le curseur, ou dans le sens du déplacement selon le réglage.
 - **Blink** : `F` par défaut, modifiable dans le panneau (touche ou bouton de souris).
 - **Entrée** pour démarrer ou rejouer, **Échap** ou **P** pour la pause.
@@ -33,11 +35,25 @@ donc aucun réglage serveur n'est nécessaire.
   Chaque touche déclenche un GCD de 1,5 s, avec la spell queue window du jeu (0,4 s). Une mauvaise touche fait
   reprendre la séquence au début et coûte un GCD ; le score « Rotation » compte les séquences réussies.
 
+## Vue 3D (prototype)
+
+Une case du panneau passe l'affichage en 3D (Three.js). Le jeu ne change pas : mêmes vagues, mêmes collisions,
+mêmes réglages. Seul le rendu est différent.
+
+- **Inclinaison de la caméra** : de 89° (presque vue de dessus, comme la 2D) à 15° (les vagues se lisent en
+  perspective, comme en jeu).
+- **Clic droit maintenu**, comme en jeu : la souris tourne la caméra (cap et inclinaison), et le personnage se
+  tourne avec elle. Les touches de déplacement suivent la caméra : « avancer » part dans l'axe de la caméra.
+  Le personnage garde cette orientation jusqu'au prochain mouvement de souris. Si le Blink est relié au clic droit,
+  le clic droit reste le Blink.
+- **La caméra suit toujours le personnage**, comme en jeu, jusqu'à 35 m de distance.
+- Three.js n'est téléchargé qu'à l'activation de la vue 3D.
+
 ## Patterns disponibles
 
 | Pattern | Description |
 | --- | --- |
-| Phase 1 : demi-vagues + spawns | 5 s d'incantation puis 12 s de canalisé. Une demi-vague du côté de l'aile levée, puis l'autre moitié à mi-canalisé. Selon le côté de la queue, 6 points de spawn fixes (numérotés 1, 2, 3 comme sur le plan du raid) lancent chacun un éventail de 3 vagues, dans l'ordre. Le bout de la queue lâche aussi deux éventails, à 4 s d'écart. Ensuite, deux soaks apparaissent au bord, de chaque côté de la queue (Spectral Coils) : il faut finir dedans, pendant que les spawns 1, 2 et 3 relancent leurs éventails. |
+| Phase 1 : demi-vagues + spawns | 5 s d'incantation puis 12 s de canalisé. Une demi-vague en escalier du côté de l'aile levée (60 % du diamètre par défaut), puis l'autre moitié à mi-canalisé. Selon le côté de la queue, 6 points de spawn fixes (numérotés 1, 2, 3 comme sur le plan du raid) lancent chacun un éventail de 3 vagues, dans l'ordre, avec des angles tirés au hasard à chaque fois (toujours vers la plateforme). Le bout de la queue lâche aussi deux éventails, à 4 s d'écart. Ensuite, deux soaks apparaissent au bord, de chaque côté de la queue (Spectral Coils) : il faut finir dedans, pendant que les spawns 1, 2 et 3 relancent leurs éventails. |
 | Phase 3 : murs avec trous | Murs pleine largeur. Chaque trou se décale d'une distance qu'on peut toujours parcourir à pied. |
 | Phase 3 Mythique : vagues fléchées | Une flèche annonce le point de départ et la direction de chaque vague (Volatile Purge). |
 | Mur plein (mode mage) | Mur sans trou, qu'on ne peut traverser qu'au Blink. |
@@ -45,15 +61,15 @@ donc aucun réglage serveur n'est nécessaire.
 Toutes les valeurs (temps de traversée des vagues, épaisseur, timings, taille de la salle, charges et recharge du
 Blink…) se règlent dans le panneau et sont sauvegardées dans le `localStorage`.
 
-> Les timings de la phase 1 (5 s + 12 s, changement d'aile), la forme des vagues (croissants) et leurs proportions
-> viennent d'une VOD de pull Mythique. Une vague met 6 s à traverser toute la plateforme, avec une épaisseur
+> Les timings de la phase 1 (5 s + 12 s, changement d'aile), la forme des vagues (croissants, demi-vagues du boss en
+> escalier, le bord en tête) et leurs proportions viennent d'une VOD de pull Mythique. Une vague met 6 s à traverser toute la plateforme, avec une épaisseur
 > d'environ 1/10 de la plateforme. La vitesse se règle donc en temps de traversée, pour garder cette
 > proportion quelle que soit la taille choisie. Les points de spawn et leur ordre viennent d'un plan de raid (tables
 > `SPAWNS_TAIL_LEFT` et `SPAWNS_TAIL_RIGHT` dans `src/game/patterns.ts`), confirmés par les schémas du guide ONS.
 > Les deux éventails du bout de la queue et les vagues pendant les soaks ont été repérés sur la VOD (queue à gauche) ;
-> le guide ONS range d'ailleurs ses schémas de spawns sous « First Soaks » / « Second Soaks ». La taille réelle de la salle en mètres, le
-> moment de chaque spawn et l'angle des éventails ne sont donnés nulle part : ce sont des estimations à ajuster dans
-> le panneau.
+> le guide ONS range d'ailleurs ses schémas de spawns sous « First Soaks » / « Second Soaks ». La taille réelle de la salle en mètres et le
+> moment de chaque spawn ne sont donnés nulle part : ce sont des estimations à ajuster dans le panneau. Les angles des
+> éventails, eux, sont tirés au hasard à chaque spawn, toujours dans un cône qui vise la plateforme.
 >
 > Les distances sont en vrais mètres (1 yard = 0,9144 m) : course de base à 6,4 m/s (7 yards/s), Blink et Shimmer
 > à 18,3 m (20 yards). Seuls les réglages modifiés sont sauvegardés : une nouvelle valeur par défaut s'applique donc à
@@ -68,6 +84,8 @@ src/
 │   ├── patterns.ts        # génération des vagues par pattern
 │   ├── geometry.ts        # vecteurs, collision cercle/vague, traversée de Blink
 │   ├── renderer.ts        # rendu canvas : salle, Ula'tek, queue, vagues, joueur
+│   ├── renderer3d.ts      # rendu 3D (Three.js), chargé à la demande ; textes dessinés par-dessus en 2D
+│   ├── camera3d.ts        # caméra 3D : cadrage de la salle, mode suivi, passage écran ↔ sol
 │   ├── settings.ts        # types et valeurs par défaut des réglages
 │   ├── keys.ts            # libellés et mapping clavier/souris
 │   ├── qte.ts             # niveau 2 : touches et tirage des séquences de rotation

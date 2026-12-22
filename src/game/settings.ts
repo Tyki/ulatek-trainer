@@ -1,3 +1,5 @@
+import { clamp } from './geometry'
+
 export type PatternId = 'p1' | 'p3gaps' | 'mythicArrows' | 'blinkWall'
 export type TailSideSetting = 'left' | 'right' | 'random'
 export type BlinkDirection = 'facing' | 'movement'
@@ -50,8 +52,6 @@ export interface Settings {
   tailWaveInterval: number
   /** Vagues par spawn, en éventail */
   tailFanCount: number
-  /** Angle entre deux vagues voisines d'un même éventail, en degrés */
-  tailFanAngle: number
   /** Largeur de chaque vague d'éventail */
   tailWaveLength: number
   /** Éventails lâchés par le bout de la queue elle-même pendant le canalisé (0 = aucun) */
@@ -109,8 +109,20 @@ export interface Settings {
   showBlinkTarget: boolean
   hardcore: boolean
 
+  // Vue 3D (prototype) : seul l'affichage change, le jeu reste le même
+  view3d: boolean
+  /** Inclinaison de la caméra au-dessus de l'horizon, en degrés (89 = presque vue de dessus) */
+  cameraPitch: number
+  /** Distance caméra → personnage, en mètres. La caméra suit toujours le personnage, comme en jeu. */
+  cameraDistance: number
+
   mage: MageSettings
 }
+
+/** Distance maximale de la caméra 3D au personnage, en mètres. */
+export const MAX_CAMERA_DISTANCE = 35
+/** Inclinaison de la caméra 3D, en degrés au-dessus de l'horizon (curseur et clic droit). */
+export const CAMERA_PITCH_RANGE = { min: 15, max: 89 } as const
 
 /** 1 yard WoW en mètres : le jeu compte en yards (que le client français appelle « mètres »). */
 export const YARD = 0.9144
@@ -138,13 +150,12 @@ export const DEFAULT_SETTINGS: Settings = {
 
   bossWaveCount: 1,
   bossWaveInterval: 1.5,
-  bossWaveCoverage: 0.5,
+  bossWaveCoverage: 0.6,
   tailEnabled: true,
   tailSide: 'random',
   tailSpawnDelay: 2,
   tailWaveInterval: 4,
   tailFanCount: 3,
-  tailFanAngle: 60,
   // Retours de joueurs : 16 m paraissait trop large, 12 m colle mieux au jeu.
   tailWaveLength: 12,
   // VOD (queue à gauche) : le bout de la queue fouette et lâche un éventail 3,2 s puis 7,2 s
@@ -188,6 +199,10 @@ export const DEFAULT_SETTINGS: Settings = {
   showSpawnMarkers: true,
   showBlinkTarget: true,
   hardcore: false,
+
+  view3d: false,
+  cameraPitch: 55,
+  cameraDistance: 35,
 
   mage: {
     enabled: false,
@@ -284,5 +299,8 @@ export function mergeSettings(partial: unknown): Settings {
     merged.mage = mage
   }
   if (!PATTERNS.some((pt) => pt.id === merged.pattern)) merged.pattern = base.pattern
+  // Le prototype 3D a d'abord permis de reculer la caméra jusqu'à 80 m.
+  merged.cameraDistance = clamp(merged.cameraDistance, 5, MAX_CAMERA_DISTANCE)
+  merged.cameraPitch = clamp(merged.cameraPitch, CAMERA_PITCH_RANGE.min, CAMERA_PITCH_RANGE.max)
   return merged
 }

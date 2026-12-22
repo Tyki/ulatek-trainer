@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { cloneSettings, DEFAULT_SETTINGS, diffSettings, MAGE_PRESETS, mergeSettings, YARD } from '../settings'
+import {
+  cloneSettings,
+  DEFAULT_SETTINGS,
+  diffSettings,
+  MAGE_PRESETS,
+  MAX_CAMERA_DISTANCE,
+  mergeSettings,
+  YARD,
+} from '../settings'
 
 describe('unités', () => {
   it('course de base et Blink en vrais mètres (7 yards/s, 20 yards)', () => {
@@ -22,5 +30,13 @@ describe('sauvegarde des réglages', () => {
     const diff = diffSettings(s)
     expect(diff).toEqual({ arenaRadius: 45, mage: { enabled: true, keyCode: 'KeyQ' } })
     expect(mergeSettings(JSON.parse(JSON.stringify(diff)))).toEqual(s)
+  })
+})
+
+describe('caméra 3D', () => {
+  it('ramène à 35 m une distance enregistrée plus grande', () => {
+    expect(MAX_CAMERA_DISTANCE).toBe(35)
+    expect(mergeSettings({ cameraDistance: 80 }).cameraDistance).toBe(35)
+    expect(mergeSettings({ cameraDistance: 20 }).cameraDistance).toBe(20)
   })
 })

@@ -2,13 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settings'
-import { PATTERNS, waveSpeed, type MageSpell } from '@/game/settings'
+import { CAMERA_PITCH_RANGE, MAX_CAMERA_DISTANCE, PATTERNS, waveSpeed, type MageSpell } from '@/game/settings'
 import { qteTimeLimit } from '@/game/qte'
 import { keyLabel, mouseCode, mouseLabel } from '@/game/keys'
 import RangeField from './RangeField.vue'
 
 const store = useSettingsStore()
-const { settings, capturingKey } = storeToRefs(store)
+const { settings, capturingKey, cameraYaw } = storeToRefs(store)
 
 const pattern = computed(() => PATTERNS.find((p) => p.id === settings.value.pattern))
 const speedHint = computed(
@@ -96,6 +96,38 @@ function startCapture() {
         </select>
       </label>
       <p v-if="pattern" class="note">{{ pattern.description }}</p>
+    </section>
+
+    <section class="card card--3d" :class="{ 'card--active': settings.view3d }">
+      <label class="toggle toggle--big toggle--3d">
+        <input v-model="settings.view3d" type="checkbox" />
+        <span>Vue 3D (prototype)</span>
+      </label>
+      <template v-if="settings.view3d">
+        <p class="note">
+          Clic droit maintenu sur le jeu : la souris tourne la caméra, et le personnage avec. Les touches de
+          déplacement suivent la caméra, comme en jeu.
+        </p>
+        <button v-if="Math.abs(cameraYaw) > 0.01" type="button" class="btn btn--ghost" @click="cameraYaw = 0">
+          Remettre la caméra face au boss
+        </button>
+        <RangeField
+          v-model="settings.cameraPitch"
+          label="Inclinaison de la caméra"
+          :min="CAMERA_PITCH_RANGE.min"
+          :max="CAMERA_PITCH_RANGE.max"
+          unit="°"
+          hint="89° : presque vue de dessus, comme la 2D. Plus bas, les vagues se lisent en perspective, comme en jeu."
+        />
+        <RangeField
+          v-model="settings.cameraDistance"
+          label="Distance de la caméra"
+          :min="12"
+          :max="MAX_CAMERA_DISTANCE"
+          unit="m"
+          :hint="`${MAX_CAMERA_DISTANCE} m au maximum.`"
+        />
+      </template>
     </section>
 
     <section class="card card--mage" :class="{ 'card--active': settings.mage.enabled }">
@@ -254,7 +286,7 @@ function startCapture() {
           :max="1"
           :step="0.05"
           percent
-          hint="Part du diamètre. 50 % = du bord jusqu'au centre."
+          hint="Part du diamètre. 50 % = du bord jusqu'au centre ; 60 % par défaut, un peu au-delà."
         />
       </template>
 
@@ -315,14 +347,6 @@ function startCapture() {
             unit="s"
           />
           <RangeField v-model="settings.tailFanCount" label="Vagues par spawn (éventail)" :min="1" :max="5" />
-          <RangeField
-            v-model="settings.tailFanAngle"
-            label="Écart entre deux vagues de l'éventail"
-            :min="10"
-            :max="90"
-            :step="5"
-            unit="°"
-          />
           <RangeField v-model="settings.tailWaveLength" label="Largeur d'une vague" :min="6" :max="40" unit="m" />
           <RangeField
             v-model="settings.tailSlamCount"
@@ -482,6 +506,19 @@ function startCapture() {
 .card--qte.card--active {
   border-color: rgba(255, 211, 107, 0.55);
   box-shadow: 0 0 0 1px rgba(255, 211, 107, 0.2), 0 0 24px rgba(255, 211, 107, 0.08);
+}
+
+.card--3d.card--active {
+  border-color: rgba(140, 240, 80, 0.5);
+  box-shadow: 0 0 0 1px rgba(140, 240, 80, 0.18), 0 0 24px rgba(140, 240, 80, 0.08);
+}
+
+.toggle--big.toggle--3d {
+  color: #b8f08a;
+}
+
+.toggle--big.toggle--3d input {
+  accent-color: #8cf050;
 }
 
 .toggle--big.toggle--qte {

@@ -5,11 +5,12 @@ import {
   insideOctagon,
   octagonVertices,
   perp,
+  pieceOffset,
   scale,
-  solidIntervals,
-  splitPieces,
   sub,
   vec,
+  wavePieces,
+  waveSteps,
   type WaveShape,
 } from './geometry'
 import { TAIL_TIP_Y_RATIO, tailSpawnPoints, tailTipPoint } from './patterns'
@@ -367,8 +368,8 @@ export class Renderer {
     this.enterWorld(view)
     this.clipToPlatform(game.arenaRadius)
     const sweep = (spec: WaveSpec, from: number) => {
-      for (const [a, b] of solidIntervals(spec.length, spec.gaps)) {
-        this.fillPolygon(this.bandPolygon(spec.origin, spec.dir, from, spec.maxTravel, a, b))
+      for (const { u0, u1, shift } of waveSteps(spec)) {
+        this.fillPolygon(this.bandPolygon(spec.origin, spec.dir, from + shift, spec.maxTravel + shift, u0, u1))
         ctx.fillStyle = `rgba(${PALETTE.venom}, 0.06)`
         ctx.fill()
         ctx.setLineDash([1.2, 1])
@@ -448,71 +449,67 @@ export class Renderer {
     const wake = Math.min(3, thickness)
     const at = (u: number, v: number): Vec => add(center, add(scale(t, u), scale(dir, v)))
     // Petit jour visuel entre deux croissants : la hitbox, elle, reste continue.
-    const inset = bend > 0 ? 0.25 : 0
+    const inset = 0.25
 
-    for (const [a, b] of solidIntervals(shape.length, shape.gaps)) {
-      const pieces: [number, number][] = bend > 0 ? splitPieces(a, b, shape.piece ?? 5) : [[a, b]]
-      for (const [p0, p1] of pieces) {
-        const mid = (p0 + p1) / 2
-        const hl = (p1 - p0) / 2
-        const u0 = p0 === a ? p0 : p0 + inset
-        const u1 = p1 === b ? p1 : p1 - inset
-        const lead: Vec[] = []
-        const trail: Vec[] = []
-        const tail: Vec[] = []
-        // Une longue vague d'un seul tenant a besoin de plus de points pour rester lisse.
-        const steps = Math.max(10, Math.ceil((u1 - u0) / 1.5))
-        for (let i = 0; i <= steps; i++) {
-          const u = u0 + ((u1 - u0) * i) / steps
-          const sN = hl > 0 ? (u - mid) / hl : 0
-          const back = bend * sN * sN
-          lead.push(at(u, half - back))
-          trail.push(at(u, -half - back))
-          tail.push(at(u, -half - back - wake))
-        }
+    for (const piece of wavePieces(shape)) {
+      const mid = (piece.u0 + piece.u1) / 2
+      const u0 = piece.cut0 ? piece.u0 + inset : piece.u0
+      const u1 = piece.cut1 ? piece.u1 - inset : piece.u1
+      const shift = piece.shift
+      const lead: Vec[] = []
+      const trail: Vec[] = []
+      const tail: Vec[] = []
+      // Une longue vague d'un seul tenant a besoin de plus de points pour rester lisse.
+      const steps = Math.max(10, Math.ceil((u1 - u0) / 1.5))
+      for (let i = 0; i <= steps; i++) {
+        const u = u0 + ((u1 - u0) * i) / steps
+        const off = pieceOffset(piece, u, bend)
+        lead.push(at(u, half + off))
+        trail.push(at(u, -half + off))
+        tail.push(at(u, -half + off - wake))
+      }
 
-        // Traînée de venin
-        const w0 = at(mid, -half - wake)
-        const w1 = at(mid, -half)
-        const gw = ctx.createLinearGradient(w0.x, w0.y, w1.x, w1.y)
-        gw.addColorStop(0, `rgba(${PALETTE.venom}, 0)`)
-        gw.addColorStop(1, `rgba(${PALETTE.venom}, ${0.2 * alpha})`)
-        this.fillPolygon([...trail, ...[...tail].reverse()])
-        ctx.fillStyle = gw
-        ctx.fill()
+      // Traînée de venin
+      const w0 = at(mid, -half + shift - wake)
+      const w1 = at(mid, -half + shift)
+      const gw = ctx.createLinearGradient(w0.x, w0.y, w1.x, w1.y)
+      gw.addColorStop(0, `rgba(${PALETTE.venom}, 0)`)
+      gw.addColorStop(1, `rgba(${PALETTE.venom}, ${0.2 * alpha})`)
+      this.fillPolygon([...trail, ...[...tail].reverse()])
+      ctx.fillStyle = gw
+      ctx.fill()
 
-        // Corps du croissant (= hitbox)
-        const b0 = at(mid, -half - bend)
-        const b1 = at(mid, half)
-        const gb = ctx.createLinearGradient(b0.x, b0.y, b1.x, b1.y)
-        gb.addColorStop(0, `rgba(${PALETTE.venom}, ${0.5 * alpha})`)
-        gb.addColorStop(0.65, `rgba(${PALETTE.venom}, ${0.85 * alpha})`)
-        gb.addColorStop(1, `rgba(${PALETTE.venomBright}, ${0.95 * alpha})`)
-        this.fillPolygon([...lead, ...[...trail].reverse()])
-        ctx.fillStyle = gb
-        ctx.fill()
+      // Corps du croissant (= hitbox)
+      const b0 = at(mid, -half + shift - bend)
+      const b1 = at(mid, half + shift)
+      const gb = ctx.createLinearGradient(b0.x, b0.y, b1.x, b1.y)
+      gb.addColorStop(0, `rgba(${PALETTE.venom}, ${0.5 * alpha})`)
+      gb.addColorStop(0.65, `rgba(${PALETTE.venom}, ${0.85 * alpha})`)
+      gb.addColorStop(1, `rgba(${PALETTE.venomBright}, ${0.95 * alpha})`)
+      this.fillPolygon([...lead, ...[...trail].reverse()])
+      ctx.fillStyle = gb
+      ctx.fill()
 
-        // Crête lumineuse
-        ctx.save()
-        ctx.shadowColor = `rgba(${PALETTE.venom}, ${0.9 * alpha})`
-        ctx.shadowBlur = 12
-        ctx.lineWidth = 0.35
-        ctx.strokeStyle = `rgba(${PALETTE.venomBright}, ${alpha})`
+      // Crête lumineuse
+      ctx.save()
+      ctx.shadowColor = `rgba(${PALETTE.venom}, ${0.9 * alpha})`
+      ctx.shadowBlur = 12
+      ctx.lineWidth = 0.35
+      ctx.strokeStyle = `rgba(${PALETTE.venomBright}, ${alpha})`
+      ctx.beginPath()
+      lead.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
+      ctx.stroke()
+      ctx.restore()
+
+      // Écume
+      ctx.fillStyle = `rgba(240, 255, 210, ${0.55 * alpha})`
+      for (let i = 1; i < lead.length - 1; i += 3) {
+        const p = lead[i]
+        if (!p) continue
+        const flicker = Math.sin(now * 9 + i * 1.7 + seed + piece.u0)
         ctx.beginPath()
-        lead.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
-        ctx.stroke()
-        ctx.restore()
-
-        // Écume
-        ctx.fillStyle = `rgba(240, 255, 210, ${0.55 * alpha})`
-        for (let i = 1; i < lead.length - 1; i += 3) {
-          const p = lead[i]
-          if (!p) continue
-          const flicker = Math.sin(now * 9 + i * 1.7 + seed + p0)
-          ctx.beginPath()
-          ctx.arc(p.x - dir.x * 0.4, p.y - dir.y * 0.4, 0.22 + (flicker + 1) * 0.08, 0, Math.PI * 2)
-          ctx.fill()
-        }
+        ctx.arc(p.x - dir.x * 0.4, p.y - dir.y * 0.4, 0.22 + (flicker + 1) * 0.08, 0, Math.PI * 2)
+        ctx.fill()
       }
     }
   }
@@ -1036,7 +1033,8 @@ export class Renderer {
   private drawPlayer(game: Game, view: View): void {
     const ctx = this.ctx
     const p = this.w2s(view, game.player.pos)
-    const r = playerIconRadius(view)
+    // En plein saut, le disque grossit un peu (jusqu'à ~20 % au sommet) : vu du dessus, il se rapproche.
+    const r = playerIconRadius(view) * (1 + game.player.z * 0.13)
     const color = game.settings.mage.enabled ? PALETTE.mage : PALETTE.player
     const f = game.player.facing
 

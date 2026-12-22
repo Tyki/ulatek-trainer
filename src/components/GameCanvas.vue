@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
-import { Game } from '@/game/engine'
+import { Game, idleInput } from '@/game/engine'
 import { computeView, playerIconRadius, Renderer, screenToWorld, type View } from '@/game/renderer'
 import { mouseCode, MOVE_KEYS } from '@/game/keys'
-import { PATTERNS } from '@/game/settings'
+import { add, clamp, groundForward, scale } from '@/game/geometry'
+import { CAMERA_PITCH_RANGE, PATTERNS } from '@/game/settings'
+import type { Vec } from '@/game/types'
+// Types seulement : Three.js n'est chargé qu'à l'activation de la vue 3D.
+import type { Renderer3D } from '@/game/renderer3d'
+import type { CameraOptions } from '@/game/camera3d'
 import CastBar from './CastBar.vue'
 import BlinkButton from './BlinkButton.vue'
 import StatsPanel from './StatsPanel.vue'
@@ -13,6 +18,8 @@ import QteBar from './QteBar.vue'
 const store = useSettingsStore()
 const container = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
+/** Canvas WebGL de la vue 3D, sous le canvas 2D qui garde les textes et reçoit la souris */
+const glCanvas = ref<HTMLCanvasElement | null>(null)
 
 const game = new Game(store.settings)
 const hud = shallowRef(game.hud())
@@ -21,6 +28,21 @@ const qteAnchor = ref<HTMLDivElement | null>(null)
 const qteAt = shallowRef({ x: 0, y: 0 })
 
 let renderer: Renderer | null = null
+let ctx2d: CanvasRenderingContext2D | null = null
+let scene3d: Renderer3D | null = null
+/** Invalide un chargement de la vue 3D encore en cours quand on la désactive entre-temps */
+let scene3dToken = 0
+/** Dernière position de la souris sur le canvas : en vue 3D qui suit le personnage, le point visé bouge avec la caméra. */
+let mouse: { x: number; y: number } | null = null
+
+/** Clic droit maintenu en vue 3D : la souris tourne la caméra, et le personnage avec, comme en jeu. */
+let mouselook = false
+/** Inclinaison pendant le clic droit ; enregistrée dans les réglages au relâchement seulement. */
+let lookPitch: number | null = null
+/** Après un clic droit, le personnage garde l'axe de la caméra jusqu'au prochain mouvement de souris. */
+let faceCamera = false
+/** Rotation de la caméra, en degrés par pixel de souris */
+const LOOK_SPEED = 0.3
 let view: View = computeView(800, 600, game.arenaRadius)
 let raf = 0
 let last = 0
@@ -46,17 +68,30 @@ function resize() {
   cv.style.width = `${w}px`
   cv.style.height = `${h}px`
   cv.getContext('2d')?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  scene3d?.setSize(w, h, dpr)
+}
+
+function toWorld(x: number, y: number): Vec {
+  return scene3d ? scene3d.toGround(x, y) : screenToWorld(view, x, y)
+}
+
+function cameraOptions(): CameraOptions {
+  const s = store.settings
+  return { yaw: store.cameraYaw, pitch: lookPitch ?? s.cameraPitch, distance: s.cameraDistance }
 }
 
 function frame(now: number) {
   const dt = last ? (now - last) / 1000 : 0
   last = now
+  game.moveYaw = scene3d ? store.cameraYaw : 0
+  // Personnage tourné dans l'axe de la caméra : on vise un point loin devant elle.
+  if (scene3d && faceCamera) game.aim = add(game.player.pos, scale(groundForward(store.cameraYaw), 500))
+  else if (mouse) game.aim = toWorld(mouse.x, mouse.y)
   game.step(dt)
   const el = container.value
-  if (el && renderer) {
-    view = computeView(el.clientWidth, el.clientHeight, game.arenaRadius)
-    renderer.draw(game, view, now / 1000)
-  }
+  if (el) view = computeView(el.clientWidth, el.clientHeight, game.arenaRadius)
+  if (scene3d) scene3d.draw(game, now / 1000, ctx2d, cameraOptions())
+  else renderer?.draw(game, view, now / 1000)
   hud.value = game.hud()
   if (hud.value.qte) qteAt.value = placeQte()
   raf = requestAnimationFrame(frame)
@@ -64,17 +99,59 @@ function frame(now: number) {
 
 /** Sous le personnage, ou au-dessus quand il n'y a plus la place en bas de l'arène. */
 function placeQte(): { x: number; y: number } {
-  const p = game.player.pos
-  const px = view.cx + p.x * view.scale
-  const py = view.cy + p.y * view.scale
-  // Rayon du personnage dessiné (2 m de large), plus de quoi laisser passer sa flèche d'orientation.
-  const gap = playerIconRadius(view) + 10
   const w = qteAnchor.value?.offsetWidth ?? 0
   const h = qteAnchor.value?.offsetHeight ?? 0
+  let px: number
+  let below: number
+  let above: number
+  if (scene3d) {
+    const anchor = scene3d.playerAnchor(game)
+    px = anchor.x
+    below = anchor.below
+    above = anchor.above - h
+  } else {
+    const p = game.player.pos
+    px = view.cx + p.x * view.scale
+    const py = view.cy + p.y * view.scale
+    // Rayon du personnage dessiné (2 m de large), plus de quoi laisser passer sa flèche d'orientation.
+    const gap = playerIconRadius(view) + 10
+    below = py + gap
+    above = py - gap - h
+  }
   const x = Math.min(Math.max(px, w / 2 + 4), view.width - w / 2 - 4)
-  const below = py + gap
-  return { x, y: below + h > view.height - 6 ? py - gap - h : below }
+  return { x, y: below + h > view.height - 6 ? above : below }
 }
+
+// ------------------------------------------------------------------ vue 3D
+
+async function enable3d() {
+  const token = ++scene3dToken
+  store.cameraYaw = 0
+  try {
+    const { Renderer3D } = await import('@/game/renderer3d')
+    await nextTick()
+    if (token !== scene3dToken || scene3d || !glCanvas.value) return
+    scene3d = new Renderer3D(glCanvas.value)
+  } catch (err) {
+    console.error('Vue 3D indisponible (WebGL désactivé ?)', err)
+    if (token === scene3dToken) store.settings.view3d = false
+    return
+  }
+  resize()
+}
+
+function disable3d() {
+  stopMouselook()
+  faceCamera = false
+  scene3dToken++
+  scene3d?.dispose()
+  scene3d = null
+}
+
+watch(
+  () => store.settings.view3d,
+  (on) => (on ? void enable3d() : disable3d()),
+)
 
 // ------------------------------------------------------------------ entrées
 
@@ -92,6 +169,12 @@ function onKeyDown(e: KeyboardEvent) {
 
   if (store.settings.mage.enabled && e.code === store.settings.mage.keyCode) {
     if (!e.repeat) game.tryBlink()
+    if (running) e.preventDefault()
+    return
+  }
+  // Saut (Espace), sauf si le Blink est relié à cette touche.
+  if (e.code === 'Space') {
+    game.input.jump = true
     if (running) e.preventDefault()
     return
   }
@@ -119,23 +202,62 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 function onKeyUp(e: KeyboardEvent) {
+  if (e.code === 'Space') game.input.jump = false
   const dir = MOVE_KEYS[e.code]
   if (dir) game.input[dir] = false
 }
 
 function onWindowBlur() {
-  game.input = { up: false, down: false, left: false, right: false }
+  stopMouselook()
+  game.input = idleInput()
   if (game.status === 'running') game.togglePause()
 }
 
 function onMouseMove(e: MouseEvent) {
-  game.aim = screenToWorld(view, e.offsetX, e.offsetY)
+  if (mouselook) return
+  // Après un clic droit, le curseur ne reprend l'orientation que s'il bouge vraiment.
+  if (faceCamera && e.movementX === 0 && e.movementY === 0) return
+  faceCamera = false
+  mouse = { x: e.offsetX, y: e.offsetY }
+  game.aim = toWorld(mouse.x, mouse.y)
+}
+
+/** Le Blink relié au clic droit garde la priorité sur la caméra. */
+function blinkOnRightClick(): boolean {
+  const mage = store.settings.mage
+  return mage.enabled && mage.keyCode === mouseCode(2)
 }
 
 function onCanvasMouseDown(e: MouseEvent) {
   // Rend le focus au jeu (un curseur de réglage garderait sinon les flèches du clavier).
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   if (e.button === 0 && game.status !== 'running') game.start()
+  if (e.button === 2 && scene3d && !blinkOnRightClick()) startMouselook()
+}
+
+function startMouselook() {
+  mouselook = true
+  faceCamera = true
+  lookPitch = store.settings.cameraPitch
+  // Curseur caché et rotation sans limite. Si le navigateur refuse, la rotation marche quand même.
+  canvas.value?.requestPointerLock()?.catch(() => {})
+}
+
+function stopMouselook() {
+  if (!mouselook) return
+  mouselook = false
+  if (lookPitch !== null) store.settings.cameraPitch = Math.round(lookPitch)
+  lookPitch = null
+  if (document.pointerLockElement) document.exitPointerLock()
+}
+
+/** Comme en jeu : souris à droite, la caméra tourne à droite ; souris vers soi, elle plonge. */
+function onWindowMouseMove(e: MouseEvent) {
+  if (!mouselook) return
+  const yaw = store.cameraYaw - (e.movementX * LOOK_SPEED * Math.PI) / 180
+  store.cameraYaw = Math.atan2(Math.sin(yaw), Math.cos(yaw))
+  const pitch = (lookPitch ?? store.settings.cameraPitch) + e.movementY * LOOK_SPEED
+  lookPitch = clamp(pitch, CAMERA_PITCH_RANGE.min, CAMERA_PITCH_RANGE.max)
 }
 
 function onWindowMouseDown(e: MouseEvent) {
@@ -147,6 +269,7 @@ function onWindowMouseDown(e: MouseEvent) {
 }
 
 function onWindowMouseUp(e: MouseEvent) {
+  if (e.button === 2) stopMouselook()
   // Empêche les boutons latéraux de déclencher "page précédente/suivante" s'ils servent au Blink.
   if ((e.button === 3 || e.button === 4) && mouseCode(e.button) === store.settings.mage.keyCode) {
     e.preventDefault()
@@ -167,9 +290,10 @@ function reset() {
 }
 
 onMounted(() => {
-  const ctx = canvas.value?.getContext('2d')
-  if (ctx) renderer = new Renderer(ctx)
+  ctx2d = canvas.value?.getContext('2d') ?? null
+  if (ctx2d) renderer = new Renderer(ctx2d)
   resize()
+  if (store.settings.view3d) void enable3d()
   observer = new ResizeObserver(resize)
   if (container.value) observer.observe(container.value)
   window.addEventListener('keydown', onKeyDown)
@@ -177,22 +301,26 @@ onMounted(() => {
   window.addEventListener('blur', onWindowBlur)
   window.addEventListener('mousedown', onWindowMouseDown)
   window.addEventListener('mouseup', onWindowMouseUp)
+  window.addEventListener('mousemove', onWindowMouseMove)
   raf = requestAnimationFrame(frame)
 })
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
+  disable3d()
   observer?.disconnect()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('blur', onWindowBlur)
   window.removeEventListener('mousedown', onWindowMouseDown)
   window.removeEventListener('mouseup', onWindowMouseUp)
+  window.removeEventListener('mousemove', onWindowMouseMove)
 })
 </script>
 
 <template>
   <div ref="container" class="arena">
+    <canvas v-if="store.settings.view3d" ref="glCanvas" class="arena__gl" />
     <canvas
       ref="canvas"
       class="arena__canvas"
@@ -248,7 +376,8 @@ onBeforeUnmount(() => {
           <h2>Caustic Waves : entraînement</h2>
           <p class="overlay__keys">
             <kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou
-            flèches pour se déplacer · souris pour s'orienter
+            flèches pour se déplacer · <kbd>Espace</kbd> pour sauter · souris pour s'orienter
+            <template v-if="store.settings.view3d">· clic droit maintenu pour tourner la caméra</template>
             <template v-if="store.settings.mage.enabled">
               · <kbd>{{ store.settings.mage.keyLabel }}</kbd> pour {{ store.settings.mage.spell === 'shimmer' ? 'Shimmer' : 'Blink' }}
             </template>
@@ -293,8 +422,17 @@ onBeforeUnmount(() => {
 }
 
 .arena__canvas {
+  /* Positionné pour passer au-dessus du canvas 3D, et sous le HUD qui le suit dans le DOM. */
+  position: relative;
   display: block;
   cursor: crosshair;
+}
+
+.arena__gl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
 }
 
 /* Suit le personnage ; ne capte pas la souris (l'orientation se lit sur le canvas). */

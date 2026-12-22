@@ -1,4 +1,4 @@
-import { clamp, fromAngle, normalize, octagonSupport, scale, sub, travelToExit, vec } from './geometry'
+import { clamp, dot, fromAngle, normalize, octagonSupport, perp, scale, sub, travelToExit, vec, waveLag } from './geometry'
 import { waveSpeed, type PatternId, type Settings } from './settings'
 import type { CastPlan, Gap, PlanEvent, Side, SoakSpec, Vec, WaveSource, WaveSpec, WingPhase } from './types'
 
@@ -24,8 +24,9 @@ function waveSpec(
   dir: Vec,
   length: number,
   gaps: Gap[] = [],
-  shape: { bend: number; piece: number } = { bend: CRESCENT_BEND, piece: CRESCENT_PIECE },
+  shape: { bend: number; piece: number; step?: number } = { bend: CRESCENT_BEND, piece: CRESCENT_PIECE },
 ): WaveSpec {
+  const step = shape.step ?? 0
   return {
     source,
     origin,
@@ -33,10 +34,11 @@ function waveSpec(
     length,
     thickness: s.waveThickness,
     speed: waveSpeed(s),
-    maxTravel: travelToExit(origin, dir, s.arenaRadius, s.waveThickness, shape.bend),
+    maxTravel: travelToExit(origin, dir, s.arenaRadius, s.waveThickness, waveLag({ length, gaps, ...shape })),
     gaps,
     bend: shape.bend,
     piece: shape.piece,
+    step,
   }
 }
 
@@ -75,8 +77,6 @@ export const SPAWNS_TAIL_RIGHT: readonly SpawnPoint[] = [
 
 export interface PlacedSpawn {
   pos: Vec
-  /** Direction vers le centre de la plateforme : axe de l'éventail */
-  inward: Vec
   group: number
 }
 
@@ -86,7 +86,6 @@ export function tailSpawnPoints(tailSide: Side, arenaRadius: number): PlacedSpaw
     const normal = fromAngle((angle * Math.PI) / 180)
     return {
       pos: scale(normal, arenaRadius + outside),
-      inward: scale(normal, -1),
       group,
     }
   })
@@ -94,6 +93,25 @@ export function tailSpawnPoints(tailSide: Side, arenaRadius: number): PlacedSpaw
 
 /** Les vagues d'éventail sont un seul grand croissant chacune, comme en jeu. */
 export const FAN_BEND_RATIO = 0.16
+/** Une vague d'éventail vise toujours la plateforme : sa ligne passe à moins de 95 % de l'apothème du centre. */
+export const FAN_AIM_RATIO = 0.95
+/** Écart minimal entre deux vagues voisines d'un éventail, en part du secteur de chacune */
+export const FAN_MIN_GAP = 0.3
+
+/**
+ * Angles des vagues d'un éventail autour de la direction du centre, en radians, tirés au hasard à chaque spawn.
+ * `limit` : écart maximal pour viser encore la plateforme. Le cône ±limit est partagé en `count` secteurs
+ * et chaque vague tombe au hasard dans le sien : l'éventail reste ouvert, sans deux vagues confondues.
+ */
+export function fanAngles(count: number, limit: number, rng: () => number): number[] {
+  const sector = (2 * limit) / count
+  const margin = (sector * FAN_MIN_GAP) / 2
+  return Array.from({ length: count }, (_, i) => {
+    const lo = -limit + i * sector + (i > 0 ? margin : 0)
+    const hi = -limit + (i + 1) * sector - (i < count - 1 ? margin : 0)
+    return lo + (hi - lo) * rng()
+  })
+}
 
 /** Le bout de la queue touche le milieu de son côté plat, un peu vers le boss (plan du raid). */
 export const TAIL_TIP_Y_RATIO = -0.06
@@ -121,13 +139,18 @@ export function tailSoakPoints(tailSide: Side, arenaRadius: number, radius: numb
 export function tailTipPoint(tailSide: Side, arenaRadius: number): PlacedSpawn {
   return {
     pos: vec(tailSide * (arenaRadius + 2), arenaRadius * TAIL_TIP_Y_RATIO),
-    inward: vec(-tailSide, 0),
     group: 0,
   }
 }
 
-/** Une demi-vague d'Ula'tek = une seule vague continue, à peine incurvée (pas une rangée de croissants). */
-export const HALF_WAVE_BEND = 2.5
+/**
+ * Une demi-vague d'Ula'tek (VOD) : quelques croissants posés en escalier. Le croissant du bord
+ * de la plateforme est en tête, chaque marche vers le centre est un peu en retrait.
+ */
+export const HALF_WAVE_PIECES = 5
+export const HALF_WAVE_BEND = 0.8
+/** Retrait d'une marche à la suivante, en fraction de l'épaisseur de la vague */
+export const HALF_WAVE_STEP_RATIO = 0.75
 
 /** Point de départ d'une vague juste hors de la plateforme, côté opposé à sa direction. */
 function edgeOrigin(s: Settings, dir: Vec, offsetAlong: Vec): Vec {
@@ -144,13 +167,13 @@ function edgeOrigin(s: Settings, dir: Vec, offsetAlong: Vec): Vec {
  * Le bout de la queue fouette aussi et lâche ses propres éventails (VOD : deux, à 4 s d'écart).
  */
 export function buildPhase1(ctx: PlanContext): CastPlan {
-  const { settings: s, wingSide, tailSide } = ctx
+  const { settings: s, wingSide, tailSide, rng } = ctx
   const R = s.arenaRadius
   const events: PlanEvent[] = []
   const channel = Math.max(0, s.channelTime)
   const channelStart = s.castTime
 
-  // Demi-vague : du bord extérieur jusqu'au centre (coverage 0.5), ou un peu au-delà.
+  // Demi-vague : du bord extérieur jusqu'au centre (coverage 0.5), un peu au-delà par défaut (0.6).
   const cover = clamp(s.bossWaveCoverage, 0.2, 1) * 2 * R
   const outer = R + 3
   const inner = R - cover
@@ -163,7 +186,13 @@ export function buildPhase1(ctx: PlanContext): CastPlan {
   for (const { side, start } of sides) {
     const centerX = (side * (inner + outer)) / 2
     const length = outer - inner
-    const shape = { bend: HALF_WAVE_BEND, piece: length }
+    // Côté du bord le long de la vague (u = perp(dir)) : c'est lui qui mène l'escalier.
+    const outerU = Math.sign(dot(vec(side, 0), perp(down)))
+    const shape = {
+      bend: HALF_WAVE_BEND,
+      piece: length / HALF_WAVE_PIECES,
+      step: outerU * HALF_WAVE_STEP_RATIO * s.waveThickness,
+    }
     for (let i = 0; i < s.bossWaveCount; i++) {
       events.push({
         at: start + i * s.bossWaveInterval,
@@ -190,13 +219,14 @@ export function buildPhase1(ctx: PlanContext): CastPlan {
   const soakAt = channelStart + channel + Math.max(0, s.soakDelay)
   if (s.tailEnabled) {
     const count = Math.max(1, Math.round(s.tailFanCount))
-    const step = (s.tailFanAngle * Math.PI) / 180
     const length = Math.max(1, s.tailWaveLength)
     const shape = { bend: length * FAN_BEND_RATIO, piece: length }
+    // Nouveaux angles à chaque spawn, dans le cône qui vise la plateforme (autour de la direction du centre).
     const pushFan = (spawn: PlacedSpawn, at: number) => {
-      const axis = Math.atan2(spawn.inward.y, spawn.inward.x)
-      for (let i = 0; i < count; i++) {
-        const dir = fromAngle(axis + (i - (count - 1) / 2) * step)
+      const axis = Math.atan2(-spawn.pos.y, -spawn.pos.x)
+      const limit = Math.asin(Math.min(1, (FAN_AIM_RATIO * R) / Math.hypot(spawn.pos.x, spawn.pos.y)))
+      for (const angle of fanAngles(count, limit, rng)) {
+        const dir = fromAngle(axis + angle)
         events.push({ at, kind: 'wave', spec: waveSpec(s, 'tail', spawn.pos, dir, length, [], shape) })
       }
     }

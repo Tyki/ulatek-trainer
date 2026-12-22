@@ -39,6 +39,8 @@ export interface WaveSpec {
    */
   bend: number
   piece: number
+  /** Vague en escalier : retrait d'un croissant au suivant (0 = croissants alignés), cf. `WaveShape.step` */
+  step: number
 }
 
 export interface Wave extends WaveSpec {

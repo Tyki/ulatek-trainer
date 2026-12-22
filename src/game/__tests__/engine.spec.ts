@@ -49,8 +49,9 @@ describe('Caustic Waves, phase 1', () => {
     expect(game.stats.cleanCasts).toBe(0)
   })
 
-  it('un spawn n°1 touche le joueur placé sur son axe', () => {
-    // Queue à droite : le spawn n°1 sud-ouest tire vers le centre à 8,5 s (1,5 + 5 + 2).
+  it('un spawn n°1 touche le joueur placé devant lui', () => {
+    // Queue à droite : le spawn n°1 sud-ouest tire vers la plateforme à 8,5 s (1,5 + 5 + 2).
+    // À 23 m du spawn, la vague du milieu (±14° au plus) passe sur le joueur quel que soit son angle tiré.
     const game = makeGame({ tailEnabled: true, tailSide: 'right', tailSpawnDelay: 2 })
     game.player.pos = vec(-15, 15)
     run(game, 8.4)
@@ -60,9 +61,10 @@ describe('Caustic Waves, phase 1', () => {
   })
 
   it('avec les réglages par défaut, une vague traverse toute la plateforme en 6 s', () => {
-    // Demi-vague droite lancée à 6,5 s (1,5 + 5) depuis le bord nord : elle passe le centre ~3 s plus tard.
+    // Demi-vague droite lancée à 6,5 s (1,5 + 5) depuis le bord nord : son croissant de tête, au bord,
+    // passe le milieu de la plateforme ~3 s plus tard (les marches vers le centre suivent un peu après).
     const game = makeGame({ tailEnabled: false }, {}, {})
-    game.player.pos = vec(20, 0)
+    game.player.pos = vec(38, 0)
     run(game, 9.3)
     expect(game.stats.hits).toBe(0)
     run(game, 0.6)
@@ -209,5 +211,123 @@ describe('forme des vagues', () => {
     const shape = Game.waveShape(wave!)
     expect(shape.bend).toBeGreaterThan(0)
     expect(shape.piece).toBeGreaterThan(0)
+    expect(shape.step).not.toBe(0)
+  })
+
+  it("la demi-vague en escalier touche le bord de la plateforme avant le centre", () => {
+    const firstHit = (x: number) => {
+      const game = makeGame({ tailEnabled: false, bossWaveCount: 1 })
+      game.player.pos = vec(x, 0)
+      for (let i = 0; i < 60 * 15; i++) {
+        game.step(1 / 60)
+        if (game.stats.hits > 0) return game.time
+      }
+      return Infinity
+    }
+    const edge = firstHit(36)
+    const center = firstHit(4)
+    expect(edge).toBeLessThan(15)
+    // 3 marches de 2,25 m (3/4 de l'épaisseur) à 11 m/s : ~0,6 s d'écart.
+    expect(center - edge).toBeGreaterThan(0.45)
+    expect(center - edge).toBeLessThan(0.8)
+  })
+})
+
+describe('vue 3D : déplacement relatif à la caméra', () => {
+  it('avance dans l’axe de la caméra, quel que soit son cap', () => {
+    const game = makeGame({ tailEnabled: false })
+    game.player.pos = vec(0, 0)
+    // Caméra tournée d'un quart de tour vers la gauche : elle regarde l'ouest.
+    game.moveYaw = Math.PI / 2
+    game.input.up = true
+    run(game, 1)
+    expect(game.player.pos.x).toBeLessThan(-5)
+    expect(Math.abs(game.player.pos.y)).toBeLessThan(1e-6)
+  })
+
+  it('pas de changement en 2D (cap nul)', () => {
+    const game = makeGame({ tailEnabled: false })
+    game.player.pos = vec(0, 0)
+    game.input.right = true
+    run(game, 1)
+    expect(game.player.pos.x).toBeGreaterThan(5)
+    expect(Math.abs(game.player.pos.y)).toBeLessThan(1e-6)
+  })
+
+  it('le Blink « dans le sens du déplacement » suit aussi la caméra', () => {
+    const game = makeGame({ tailEnabled: false }, { enabled: true, direction: 'movement' })
+    game.moveYaw = -Math.PI / 2
+    game.input.up = true
+    const dir = game.blinkDirection()
+    expect(dir.x).toBeCloseTo(1, 6)
+    expect(dir.y).toBeCloseTo(0, 6)
+  })
+})
+
+describe('saut (Espace)', () => {
+  /** Saute une fois depuis le sol et mesure la hauteur atteinte et le temps passé en l'air. */
+  function jumpOnce(game: Game) {
+    game.input.jump = true
+    run(game, 1 / 60)
+    game.input.jump = false
+    let top = 0
+    let air = 1 / 60
+    while (game.player.z > 0 && air < 3) {
+      top = Math.max(top, game.player.z)
+      run(game, 1 / 60)
+      air += 1 / 60
+    }
+    return { top, air }
+  }
+
+  it('monte à environ 1,5 m et retombe en un peu plus de 0,8 s, comme en jeu', () => {
+    const game = makeGame({ tailEnabled: false })
+    const { top, air } = jumpOnce(game)
+    expect(top).toBeGreaterThan(1.4)
+    expect(top).toBeLessThan(1.6)
+    expect(air).toBeGreaterThan(0.78)
+    expect(air).toBeLessThan(0.88)
+    expect(game.player.z).toBe(0)
+  })
+
+  it('garde sa direction jusqu’à l’atterrissage', () => {
+    const game = makeGame({ tailEnabled: false })
+    game.player.pos = vec(0, 0)
+    game.input.right = true
+    game.input.jump = true
+    run(game, 0.1)
+    game.input.jump = false
+    // En l'air, on part à gauche : rien ne change avant de toucher le sol.
+    game.input.right = false
+    game.input.left = true
+    const x = game.player.pos.x
+    run(game, 0.3)
+    expect(game.player.pos.x).toBeGreaterThan(x)
+    run(game, 1.5)
+    expect(game.player.pos.x).toBeLessThan(x)
+  })
+
+  it('ressaute tant qu’Espace est maintenue, sans double saut en l’air', () => {
+    const game = makeGame({ tailEnabled: false })
+    game.input.jump = true
+    let landings = 0
+    let wasUp = false
+    let top = 0
+    for (let t = 0; t < 2.6; t += 1 / 60) {
+      run(game, 1 / 60)
+      top = Math.max(top, game.player.z)
+      if (wasUp && game.player.z === 0) landings++
+      wasUp = game.player.z > 0
+    }
+    expect(landings).toBe(3)
+    expect(top).toBeLessThan(1.6)
+  })
+
+  it('n’évite pas les vagues : la hitbox reste au sol', () => {
+    const game = makeGame({ tailEnabled: false, bossWaveCount: 1 })
+    game.player.pos = vec(20, 0)
+    game.input.jump = true
+    run(game, 12)
+    expect(game.stats.hits).toBe(1)
   })
 })

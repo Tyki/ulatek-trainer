@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { buildPhase1, buildPhase3Gaps, tailTipPoint, type PlanContext } from '../patterns'
+import {
+  buildPhase1,
+  buildPhase3Gaps,
+  FAN_AIM_RATIO,
+  fanAngles,
+  HALF_WAVE_STEP_RATIO,
+  tailTipPoint,
+  type PlanContext,
+} from '../patterns'
 import { cloneSettings, DEFAULT_SETTINGS, type Settings } from '../settings'
-import { add, dot, insideOctagon, normalize, perp, scale, vec } from '../geometry'
+import { add, dot, insideOctagon, normalize, perp, scale, vec, wavePieces } from '../geometry'
 import type { Vec } from '../types'
 
 function seeded(seed: number) {
@@ -24,6 +32,15 @@ const R = DEFAULT_SETTINGS.arenaRadius
 const waveEvents = (plan: ReturnType<typeof buildPhase1>, source: 'boss' | 'tail') =>
   plan.events.flatMap((e) => (e.kind === 'wave' && e.spec.source === source ? [e] : []))
 const angleOf = (p: { x: number; y: number }) => Math.round((Math.atan2(p.y, p.x) * 180) / Math.PI)
+const deg = (rad: number) => (rad * 180) / Math.PI
+const rad = (d: number) => (d * Math.PI) / 180
+/** Angle signé (degrés) d'une vague partie de `from`, par rapport à la direction du centre. */
+const angleToCenter = (from: Vec, dir: Vec) => {
+  const c = normalize(vec(-from.x, -from.y))
+  return deg(Math.atan2(c.x * dir.y - c.y * dir.x, dot(c, dir)))
+}
+/** Distance entre le centre de la plateforme et la ligne suivie par une vague. */
+const missDistance = (from: Vec, dir: Vec) => Math.abs(from.x * dir.y - from.y * dir.x)
 
 describe('Phase 1 : demi-vagues', () => {
   it("envoie une demi-vague du côté de l'aile levée, puis une de l'autre côté à mi-canalisé", () => {
@@ -40,12 +57,10 @@ describe('Phase 1 : demi-vagues', () => {
       expect(Math.sign(second!.spec.origin.x)).toBe(-wingSide)
       for (const { spec } of [first!, second!]) {
         expect(spec.dir).toEqual(vec(0, 1))
-        // Une seule vague continue, pas une rangée de croissants.
-        expect(spec.piece).toBe(spec.length)
-        // Du centre jusqu'au-delà du bord : une moitié exactement.
+        // Par défaut 60 % du diamètre : de l'autre côté du centre (10 % du diamètre) jusqu'au-delà du bord.
         const inner = Math.abs(spec.origin.x) - spec.length / 2
         const outer = Math.abs(spec.origin.x) + spec.length / 2
-        expect(inner).toBeCloseTo(0)
+        expect(inner).toBeCloseTo(-0.2 * R)
         expect(outer).toBeGreaterThan(R)
       }
       // L'aile du premier côté se baisse avant que l'autre ne se lève.
@@ -53,6 +68,28 @@ describe('Phase 1 : demi-vagues', () => {
       expect(a?.side).toBe(wingSide)
       expect(b?.side).toBe(-wingSide)
       expect(a!.to).toBeLessThanOrEqual(b!.from)
+    }
+  })
+
+  it("forme chaque demi-vague en escalier, le croissant du bord en tête", () => {
+    for (const wingSide of [-1, 1] as const) {
+      const plan = buildPhase1(ctx({ tailEnabled: false, bossWaveCount: 1 }, { wingSide }))
+      for (const { spec } of waveEvents(plan, 'boss')) {
+        const tan = perp(spec.dir)
+        // Du bord vers le centre : distance au centre de chaque croissant, et son retrait.
+        const pieces = wavePieces(spec)
+          .map((p) => ({ x: Math.abs(spec.origin.x + tan.x * ((p.u0 + p.u1) / 2)), shift: p.shift }))
+          .sort((p, q) => q.x - p.x)
+        expect(pieces).toHaveLength(5)
+        expect(pieces[0]?.shift).toBeCloseTo(0)
+        pieces.slice(1).forEach((p, i) => {
+          expect(pieces[i]!.shift - p.shift).toBeCloseTo(spec.thickness * HALF_WAVE_STEP_RATIO)
+        })
+        expect(spec.bend).toBeGreaterThan(0)
+        // La dernière marche, la plus en retrait, sort quand même de la plateforme.
+        const last = pieces[pieces.length - 1]!
+        expect(spec.origin.y + spec.maxTravel + last.shift - spec.bend - spec.thickness / 2).toBeGreaterThan(R)
+      }
     }
   })
 })
@@ -116,22 +153,51 @@ describe('Phase 1 : spawns selon la queue', () => {
     expect(behindTail!.spec.origin.x).toBeGreaterThan(R + 6)
   })
 
-  it('chaque spawn lance un éventail de 3 vagues, celle du milieu vers le centre', () => {
+  it('chaque spawn lance un éventail de 3 vagues, dans des angles tirés au hasard qui visent la plateforme', () => {
+    const seen = new Set<number>()
     for (const tailSide of [-1, 1] as const) {
-      const plan = buildPhase1(ctx({ ...s, tailFanAngle: 60 }, { tailSide }))
-      const bySpawn = new Map<string, Vec[]>()
-      for (const { spec } of waveEvents(plan, 'tail')) {
-        const key = `${spec.origin.x.toFixed(3)},${spec.origin.y.toFixed(3)}`
-        bySpawn.set(key, [...(bySpawn.get(key) ?? []), spec.dir])
-        expect(insideOctagon(spec.origin, R)).toBe(false)
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const plan = buildPhase1({ ...ctx(s, { tailSide }), rng: seeded(seed) })
+        const bySpawn = new Map<string, { pos: Vec; dirs: Vec[] }>()
+        for (const { spec } of waveEvents(plan, 'tail')) {
+          const key = `${spec.origin.x},${spec.origin.y}`
+          const entry = bySpawn.get(key) ?? { pos: spec.origin, dirs: [] }
+          entry.dirs.push(spec.dir)
+          bySpawn.set(key, entry)
+          expect(insideOctagon(spec.origin, R)).toBe(false)
+        }
+        expect(bySpawn.size).toBe(6)
+        for (const { pos, dirs } of bySpawn.values()) {
+          const angles = dirs.map((d) => angleToCenter(pos, d)).sort((a, b) => a - b)
+          expect(angles).toHaveLength(3)
+          // Toujours un éventail ouvert : une vague de chaque côté, jamais deux vagues confondues.
+          expect(angles[0]).toBeLessThan(-20)
+          expect(angles[2]).toBeGreaterThan(20)
+          expect(angles[1]! - angles[0]!).toBeGreaterThan(10)
+          expect(angles[2]! - angles[1]!).toBeGreaterThan(10)
+          // Chaque ligne passe assez près du centre pour traverser la plateforme.
+          for (const d of dirs) expect(missDistance(pos, d)).toBeLessThanOrEqual(FAN_AIM_RATIO * R + 1e-6)
+          for (const a of angles) seen.add(Math.round(a))
+        }
       }
-      expect(bySpawn.size).toBe(6)
-      for (const [key, dirs] of bySpawn) {
-        const [x, y] = key.split(',').map(Number)
-        const inward = normalize(vec(-x!, -y!))
-        const angles = dirs.map((d) => Math.round((Math.acos(Math.min(1, dot(d, inward))) * 180) / Math.PI)).sort()
-        expect(angles).toEqual([0, 60, 60])
-      }
+    }
+    // Plus de 3 axes fixes : les angles changent à chaque spawn.
+    expect(seen.size).toBeGreaterThan(40)
+  })
+
+  it('tire chaque vague au hasard dans son secteur du cône, sans en sortir', () => {
+    const round = (angles: number[]) => angles.map((a) => Math.round(deg(a)))
+    // Cône de ±60° en 3 secteurs de 40°, 6° de marge de chaque côté d'une frontière.
+    expect(round(fanAngles(3, rad(60), () => 0))).toEqual([-60, -14, 26])
+    expect(round(fanAngles(3, rad(60), () => 1))).toEqual([-26, 14, 60])
+    // Une seule vague : n'importe où dans le cône.
+    expect(round(fanAngles(1, rad(60), () => 0))).toEqual([-60])
+    expect(round(fanAngles(1, rad(60), () => 1))).toEqual([60])
+    const draws = seeded(7)
+    for (let k = 0; k < 50; k++) {
+      const angles = fanAngles(5, rad(55), draws)
+      for (const a of angles) expect(Math.abs(a)).toBeLessThanOrEqual(rad(55) + 1e-9)
+      for (let i = 1; i < angles.length; i++) expect(angles[i]!).toBeGreaterThan(angles[i - 1]!)
     }
   })
 
@@ -169,7 +235,7 @@ describe('Phase 1 : spawns selon la queue', () => {
 })
 
 describe('Phase 1 : éventails du bout de la queue', () => {
-  const s = { tailEnabled: true, castTime: 5, tailFanCount: 3, tailFanAngle: 60, soakWavesEnabled: false }
+  const s = { tailEnabled: true, castTime: 5, tailFanCount: 3, soakWavesEnabled: false }
   const fromTip = (plan: ReturnType<typeof buildPhase1>, tailSide: -1 | 1) => {
     const tip = tailTipPoint(tailSide, R).pos
     return waveEvents(plan, 'tail').filter((e) => e.spec.origin.x === tip.x && e.spec.origin.y === tip.y)
@@ -197,9 +263,11 @@ describe('Phase 1 : éventails du bout de la queue', () => {
       }
       const angles = waves
         .slice(0, 3)
-        .map((e) => Math.round((Math.acos(Math.min(1, dot(e.spec.dir, vec(-tailSide, 0)))) * 180) / Math.PI))
-        .sort()
-      expect(angles).toEqual([0, 60, 60])
+        .map((e) => angleToCenter(e.spec.origin, e.spec.dir))
+        .sort((a, b) => a - b)
+      expect(angles[0]).toBeLessThan(-20)
+      expect(angles[2]).toBeGreaterThan(20)
+      for (const { spec } of waves) expect(missDistance(spec.origin, spec.dir)).toBeLessThanOrEqual(FAN_AIM_RATIO * R + 1e-6)
     }
   })
 

@@ -68,6 +68,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const settings = ref<Settings>(load())
   /** Vrai pendant l'attente d'une touche pour le raccourci du Blink */
   const capturingKey = ref(false)
+  /** Cap de la caméra 3D, tournée au clic droit (radians, 0 = face au boss). Pas enregistré. */
+  const cameraYaw = ref(0)
 
   watch(
     settings,
@@ -92,5 +94,5 @@ export const useSettingsStore = defineStore('settings', () => {
     settings.value.mage = { ...settings.value.mage, spell, ...MAGE_PRESETS[spell] }
   }
 
-  return { settings, capturingKey, resetDefaults, applyMageSpell }
+  return { settings, capturingKey, cameraYaw, resetDefaults, applyMageSpell }
 })
