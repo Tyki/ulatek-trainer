@@ -23,6 +23,10 @@ import { OFFERED_PATTERNS } from '@/game/settings'
           touches de déplacement suivent la caméra.
         </li>
         <li>
+          Clic droit + clic gauche maintenus : le personnage avance dans l'axe de la caméra, comme en jeu (sauf si le
+          Blink est relié au clic droit).
+        </li>
+        <li>
           Blink : <kbd>F</kbd> par défaut. Tu peux le relier à n'importe quelle touche ou à un bouton de souris
           (molette, clic droit, boutons latéraux) dans le panneau.
         </li>

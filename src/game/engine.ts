@@ -63,6 +63,8 @@ export interface InputState {
   right: boolean
   /** Barre d'espace maintenue : saute, puis ressaute à chaque atterrissage */
   jump: boolean
+  /** Clic droit + clic gauche maintenus : avance, comme en jeu. À part de `up` : lâcher l'un n'arrête pas l'autre. */
+  mouseRun: boolean
 }
 
 export interface PlayerState {
@@ -89,7 +91,14 @@ export const newPlayer = (pos: Vec): PlayerState => ({
   airMove: vec(0, 0),
 })
 
-export const idleInput = (): InputState => ({ up: false, down: false, left: false, right: false, jump: false })
+export const idleInput = (): InputState => ({
+  up: false,
+  down: false,
+  left: false,
+  right: false,
+  jump: false,
+  mouseRun: false,
+})
 
 /** Niveau 2 : séquence de touches en cours */
 export interface QteState {
@@ -411,10 +420,10 @@ export class Game {
     }
   }
 
-  /** Direction demandée au clavier (unitaire, ou nulle), dans le repère de la caméra. */
+  /** Direction demandée au clavier ou à la souris (unitaire, ou nulle), dans le repère de la caméra. */
   private moveInput(): Vec {
-    const { up, down, left, right } = this.input
-    const move = normalize(vec((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0)))
+    const { up, down, left, right, mouseRun } = this.input
+    const move = normalize(vec((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up || mouseRun ? 1 : 0)))
     if (move.x === 0 && move.y === 0) return move
     return this.moveYaw ? rotate(move, -this.moveYaw) : move
   }

@@ -207,7 +207,8 @@ function blinkOnRightClick(): boolean {
 function onCanvasMouseDown(e: MouseEvent) {
   // Rend le focus au jeu (un curseur de réglage garderait sinon les flèches du clavier).
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-  if (e.button === 0 && game.status !== 'running') play()
+  // Clic droit maintenu, le clic gauche sert à avancer : il ne doit pas relancer la partie juste après une mort.
+  if (e.button === 0 && !mouselook && game.status !== 'running') play()
   if (e.button === 2 && scene && !blinkOnRightClick()) startMouselook()
 }
 
@@ -222,9 +223,15 @@ function startMouselook() {
 function stopMouselook() {
   if (!mouselook) return
   mouselook = false
+  game.input.mouseRun = false
   if (lookPitch !== null) store.settings.cameraPitch = Math.round(lookPitch)
   lookPitch = null
   if (document.pointerLockElement) document.exitPointerLock()
+}
+
+/** Clic droit + clic gauche maintenus, dans n'importe quel ordre : le personnage avance dans l'axe de la caméra. */
+function updateMouseRun(e: MouseEvent) {
+  game.input.mouseRun = mouselook && (e.buttons & 1) !== 0
 }
 
 /** Comme en jeu : souris à droite, la caméra tourne à droite ; souris vers soi, elle plonge. */
@@ -237,6 +244,7 @@ function onWindowMouseMove(e: MouseEvent) {
 }
 
 function onWindowMouseDown(e: MouseEvent) {
+  updateMouseRun(e)
   if (store.capturingKey || e.button === 0) return
   if (mouseCode(e.button) === store.settings.mage.keyCode && game.status === 'running') {
     e.preventDefault()
@@ -246,6 +254,7 @@ function onWindowMouseDown(e: MouseEvent) {
 
 function onWindowMouseUp(e: MouseEvent) {
   if (e.button === 2) stopMouselook()
+  updateMouseRun(e)
   // Empêche les boutons latéraux de déclencher "page précédente/suivante" s'ils servent au Blink.
   if ((e.button === 3 || e.button === 4) && mouseCode(e.button) === store.settings.mage.keyCode) {
     e.preventDefault()
@@ -354,7 +363,7 @@ onBeforeUnmount(() => {
           <p class="overlay__keys">
             <kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou
             flèches pour se déplacer · <kbd>Espace</kbd> pour sauter · souris pour s'orienter · clic droit maintenu
-            pour tourner la caméra
+            pour tourner la caméra, avec le clic gauche en plus pour avancer
             <template v-if="store.settings.mage.enabled">
               · <kbd>{{ store.settings.mage.keyLabel }}</kbd> pour {{ store.settings.mage.spell === 'shimmer' ? 'Shimmer' : 'Blink' }}
             </template>

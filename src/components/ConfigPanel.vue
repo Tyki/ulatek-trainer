@@ -155,7 +155,7 @@ function startCapture() {
       <h3>Caméra</h3>
       <p class="note">
         Clic droit maintenu sur le jeu : la souris tourne la caméra, et le personnage avec. Les touches de
-        déplacement suivent la caméra, comme en jeu.
+        déplacement suivent la caméra, comme en jeu. Clic droit + clic gauche maintenus : le personnage avance.
       </p>
       <button v-if="Math.abs(cameraYaw) > 0.01" type="button" class="btn btn--ghost" @click="cameraYaw = 0">
         Remettre la caméra face au boss

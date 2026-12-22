@@ -245,6 +245,22 @@ describe('vue 3D : déplacement relatif à la caméra', () => {
     expect(Math.abs(game.player.pos.y)).toBeLessThan(1e-6)
   })
 
+  it('clic droit + clic gauche : avance aussi dans l’axe de la caméra, sans doubler la vitesse', () => {
+    const distance = (input: Partial<Game['input']>) => {
+      const game = makeGame({ tailEnabled: false })
+      game.player.pos = vec(0, 0)
+      game.moveYaw = Math.PI / 2
+      Object.assign(game.input, input)
+      run(game, 1)
+      return game.player.pos
+    }
+    const mouse = distance({ mouseRun: true })
+    expect(mouse.x).toBeLessThan(-5)
+    expect(Math.abs(mouse.y)).toBeLessThan(1e-6)
+    expect(distance({ mouseRun: true, up: true }).x).toBeCloseTo(mouse.x, 6)
+    expect(distance({ mouseRun: true, down: true }).x).toBeCloseTo(0, 6)
+  })
+
   it('pas de changement en 2D (cap nul)', () => {
     const game = makeGame({ tailEnabled: false })
     game.player.pos = vec(0, 0)

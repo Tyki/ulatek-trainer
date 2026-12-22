@@ -53,6 +53,8 @@ Le jeu s'affiche en 3D (Three.js). Le moteur, lui, reste plan : les vagues et le
   tourne avec elle. Les touches de déplacement suivent la caméra : « avancer » part dans l'axe de la caméra.
   Le personnage garde cette orientation jusqu'au prochain mouvement de souris. Si le Blink est relié au clic droit,
   le clic droit reste le Blink.
+- **Clic droit + clic gauche maintenus**, comme en jeu : le personnage avance dans l'axe de la caméra, et se dirige à la
+  souris. Les touches latérales s'y ajoutent (course en diagonale). Indisponible si le Blink est relié au clic droit.
 - **La caméra suit toujours le personnage**, comme en jeu, jusqu'à 35 m de distance.
 - Three.js est téléchargé à part, une fois la page affichée : le bouton « Démarrer » attend la fin du chargement.
   Sans WebGL, un message demande d'activer l'accélération matérielle du navigateur.
